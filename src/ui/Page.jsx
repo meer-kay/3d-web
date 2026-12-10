@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { useProgress } from '@react-three/drei'
 import { STROKES } from '../engine/kinematics'
 import { useEngineStore } from '../store'
 import { scrollTo } from '../scene/scroll'
@@ -15,6 +16,21 @@ function useRevealOnScroll() {
     document.querySelectorAll('[data-reveal]').forEach((el) => io.observe(el))
     return () => io.disconnect()
   }, [])
+}
+
+// Full-screen loader until the car model and HDRI have downloaded.
+function Loader() {
+  const { progress, active } = useProgress()
+  const done = !active && progress >= 100
+  return (
+    <div className={`loader ${done ? 'is-done' : ''}`} aria-hidden={done}>
+      <p className="loader__label">Warming up</p>
+      <p className="loader__pct">{Math.round(progress)}%</p>
+      <div className="loader__bar">
+        <span style={{ transform: `scaleX(${progress / 100})` }} />
+      </div>
+    </div>
+  )
 }
 
 function Nav() {
@@ -42,7 +58,7 @@ function Hero() {
       </h1>
       <div className="hero__foot">
         <p className="hero__hint">
-          <span className="hero__dot" /> Move your cursor over the engine to look inside
+          <span className="hero__dot" /> Hover to look inside · Drag to spin it
         </p>
         <button
           className="pill"
@@ -106,7 +122,7 @@ function Explore() {
       <header className="explore__head" data-reveal>
         <p className="eyebrow">Your turn</p>
         <h2>Take it for a spin</h2>
-        <p className="muted">Cut through the casing with your cursor, or switch on X-ray.</p>
+        <p className="muted">Drag to spin it. Hover to cut through the casing, or switch on X-ray.</p>
       </header>
       <Controls />
     </section>
@@ -117,6 +133,7 @@ export default function Page() {
   useRevealOnScroll()
   return (
     <>
+      <Loader />
       <Nav />
       <main className="page">
         <Hero />
@@ -127,7 +144,9 @@ export default function Page() {
         <Explore />
         <footer className="footer">
           <span>Piston/01. An interactive engine explainer.</span>
-          <span className="muted">Built with Three.js + React Three Fiber</span>
+          <span className="muted">
+            HDRI: Poly Haven (CC0) · Built with Three.js + React Three Fiber
+          </span>
         </footer>
       </main>
     </>

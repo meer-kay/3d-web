@@ -1,11 +1,10 @@
 import { Suspense } from 'react'
 import { Canvas } from '@react-three/fiber'
-import { ContactShadows } from '@react-three/drei'
 import Lights from './Lights'
 import Effects from './Effects'
 import CameraRig from './CameraRig'
 import PointerMask from './PointerMask'
-import Engine from '../engine/Engine'
+import Stage from './Stage'
 
 // Fixed full-screen canvas behind the page. No orbit controls: the camera is
 // driven by scroll, the engine by the mouse.
@@ -15,8 +14,11 @@ export default function Experience() {
       <Canvas
         shadows
         dpr={[1, 2]}
-        camera={{ position: [9, 5, 14], fov: 35, near: 0.1, far: 120 }}
+        camera={{ position: [9, 5, 14], fov: 35, near: 0.1, far: 150 }}
         gl={{ antialias: false, powerPreference: 'high-performance' }}
+        onCreated={({ scene }) => {
+          if (import.meta.env.DEV) window.__scene = scene // handy for debugging in the console
+        }}
       >
         <color attach="background" args={['#0c0e11']} />
 
@@ -25,8 +27,7 @@ export default function Experience() {
 
         <Suspense fallback={null}>
           <Lights />
-          <Engine />
-          <ContactShadows position={[0, 0.001, 0]} scale={18} blur={2.8} far={5} opacity={0.8} resolution={512} color="#000000" />
+          <Stage />
           <Effects />
         </Suspense>
       </Canvas>

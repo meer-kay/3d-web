@@ -8,20 +8,48 @@ export const pointer = {
   inside: false,
 }
 
-// Shared between the camera rig and the mask: how strongly the mouse
-// cuts the casing / turns the engine right now (0–1).
-export const rig = { mouse: 1 }
+// Drag-to-spin: pixels dragged since last frame, consumed by <Stage />.
+export const drag = { active: false, dx: 0, dy: 0 }
+
+// Values the camera rig writes each frame and the scene reads.
+export const rig = {
+  mouse: 1, // how strongly the mouse cuts / turns things (0–1)
+  spin: 1, // whether drag-to-spin is allowed right now (0–1)
+}
 
 // Smoothed pointer, updated by <PointerMask /> every frame.
 export const easedPointer = new THREE.Vector2(0.5, 0.5)
 
+const isUI = (el) => el instanceof Element && el.closest('a, button, input, label, .hud')
+
 if (typeof window !== 'undefined') {
+  let lastX = 0
+  let lastY = 0
   window.addEventListener('pointermove', (e) => {
-    if (e.pointerType === 'touch') return // touch: let the idle wander do the work
+    if (drag.active) {
+      drag.dx += e.clientX - lastX
+      drag.dy += e.clientY - lastY
+      lastX = e.clientX
+      lastY = e.clientY
+    }
+    if (e.pointerType === 'touch') return // touch: let the idle wander do the cutting
     pointer.x = e.clientX / window.innerWidth
     pointer.y = 1 - e.clientY / window.innerHeight
     pointer.lastMove = performance.now()
     pointer.inside = true
   })
+  window.addEventListener('pointerdown', (e) => {
+    if (isUI(e.target) || e.button !== 0) return
+    drag.active = true
+    lastX = e.clientX
+    lastY = e.clientY
+    document.documentElement.classList.add('is-dragging')
+  })
+  const end = () => {
+    drag.active = false
+    document.documentElement.classList.remove('is-dragging')
+  }
+  window.addEventListener('pointerup', end)
+  window.addEventListener('pointercancel', end)
   document.documentElement.addEventListener('pointerleave', () => (pointer.inside = false))
 }

@@ -10,7 +10,6 @@ import SparkPlug from './SparkPlug'
 import Combustion from './effects/Combustion'
 import FlowParticles from './effects/FlowParticles'
 import { glass, intakeTint, exhaustTint } from './materials'
-import { chrome, polishedAlu } from './cutaway'
 
 const intakeMetal = new THREE.MeshStandardMaterial({ color: '#9cc8f5', metalness: 1, roughness: 0.28 })
 const exhaustMetal = new THREE.MeshStandardMaterial({ color: '#d9a58a', metalness: 1, roughness: 0.32 })
@@ -19,11 +18,7 @@ const CRANK_TOP = CRANK_Y + 0.6
 const linerGeometry = new THREE.CylinderGeometry(BORE_R + 0.01, BORE_R + 0.01, DECK_Y - CRANK_TOP, 40, 1, true)
 const portGeometry = {
   intake: new THREE.TubeGeometry(intakeCurve, 40, 0.13, 14, false),
-  exhaust: new THREE.TubeGeometry(exhaustCurve, 80, 0.13, 14, false),
-}
-const pipeGeometry = {
-  runner: new THREE.TubeGeometry(intakeCurve, 40, 0.15, 18, false),
-  header: new THREE.TubeGeometry(exhaustCurve, 100, 0.14, 18, false),
+  exhaust: new THREE.TubeGeometry(exhaustCurve, 60, 0.13, 14, false),
 }
 
 // One cylinder: the single-cylinder engine from before, placed in its bank's
@@ -45,10 +40,6 @@ export default function Cylinder({ cyl }) {
         <mesh geometry={linerGeometry} position={[0, (DECK_Y + CRANK_TOP) / 2, 0]} material={glass} />
         <mesh geometry={portGeometry.intake} material={intakeTint} />
         <mesh geometry={portGeometry.exhaust} material={exhaustTint} />
-
-        {/* exterior: intake runner + chrome exhaust header (cut by the mouse) */}
-        <mesh geometry={pipeGeometry.runner} material={polishedAlu} castShadow />
-        <mesh geometry={pipeGeometry.header} material={chrome} castShadow />
       </group>
     </group>
   )

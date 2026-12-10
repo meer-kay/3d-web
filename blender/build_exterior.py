@@ -1,0 +1,697 @@
+"""
+Builds the V8's outer casing in Blender and exports it for the website.
+
+    blender --background --factory-startup --python blender/build_exterior.py -- \
+        public/models/engine-exterior.glb [preview.png]
+
+Everything here is modelled in the website's coordinates (three.js: Y up,
+Z = along the crankshaft, front = +Z) inside a root that converts to
+Blender's Z-up, so the exported model lines up exactly with the moving
+parts drawn in code. The numbers below must match src/engine/kinematics.js
+and src/engine/layout.js.
+"""
+
+import math
+import sys
+
+import bmesh
+import bpy
+from mathutils import Matrix, Vector
+
+# ---------------------------------------------------------------------------
+# Engine layout (keep in sync with kinematics.js / layout.js)
+# ---------------------------------------------------------------------------
+CRANK_Y = 1.2
+DECK_Y = 3.65  # CRANK_Y + CRANK_R + ROD_L + PIN_TO_CROWN + CLEARANCE
+SLICE_Z = [1.875, 0.625, -0.625, -1.875]  # cylinder pairs, front -> back
+BANKS = {
+    "right": dict(beta=-45.0, mirror=1.0, z=0.15),
+    "left": dict(beta=45.0, mirror=-1.0, z=-0.15),
+}
+FRONT_Z = 2.75
+BLOCK_FRONT = 2.65
+BLOCK_BACK = -2.75
+HEAD_TOP = DECK_Y + 0.6
+
+args = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+OUT = args[0] if args else "engine-exterior.glb"
+PREVIEW = args[1] if len(args) > 1 else None
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+
+# three.js (Y up) -> Blender (Z up): rotate +90° about X.
+TO_BLENDER = Matrix.Rotation(math.radians(90), 4, "X")
+
+
+# ---------------------------------------------------------------------------
+# Materials (exported as glTF PBR; the website adds the x-ray cut on top)
+# ---------------------------------------------------------------------------
+def srgb(c):
+    return [((v / 255) / 12.92) if v / 255 <= 0.04045 else (((v / 255) + 0.055) / 1.055) ** 2.4 for v in c]
+
+
+MATS = {}
+
+
+def material(name, rgb, metal, rough, coat=0.0):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    bsdf = m.node_tree.nodes["Principled BSDF"]
+    bsdf.inputs["Base Color"].default_value = (*srgb(rgb), 1)
+    bsdf.inputs["Metallic"].default_value = metal
+    bsdf.inputs["Roughness"].default_value = rough
+    if coat:
+        bsdf.inputs["Coat Weight"].default_value = coat
+        bsdf.inputs["Coat Roughness"].default_value = 0.08
+    m.diffuse_color = (*srgb(rgb), 1)  # colour in quick (workbench) previews
+    m.metallic = metal
+    m.roughness = rough
+    MATS[name] = m
+    return m
+
+
+material("cast_iron", (78, 80, 84), 0.75, 0.62)  # block, exhaust manifolds
+material("cast_alu", (168, 172, 176), 0.85, 0.45)  # heads, timing cover, pan
+material("machined", (205, 208, 212), 1.0, 0.18)  # bolts, freeze plugs, faces
+material("paint", (196, 52, 22), 0.25, 0.38, coat=1.0)  # valve covers
+material("black", (24, 25, 28), 0.1, 0.5)  # coil packs, plastics
+material("rubber", (14, 14, 15), 0.0, 0.8)
+material("cast_exhaust", (92, 74, 64), 0.55, 0.78)  # heat-darkened cast-iron manifolds
+material("composite", (40, 42, 46), 0.0, 0.48)  # glass-filled nylon intake manifold
+material("badge", (220, 222, 226), 1.0, 0.12)  # polished "V8" lettering
+
+
+# ---------------------------------------------------------------------------
+# Geometry helpers. All take points/matrices in three.js coordinates.
+# ---------------------------------------------------------------------------
+def rounded(pts, r=0.08, steps=4):
+    """Fillet every corner of a 2D polygon (quadratic Bezier per corner)."""
+    out = []
+    n = len(pts)
+    for i in range(n):
+        p = Vector(pts[i])
+        a = Vector(pts[i - 1])
+        b = Vector(pts[(i + 1) % n])
+        rr = r[i] if isinstance(r, (list, tuple)) else r
+        d = min(rr, (a - p).length * 0.45, (b - p).length * 0.45)
+        if d <= 1e-4:
+            out.append(tuple(p))
+            continue
+        p0 = p + (a - p).normalized() * d
+        p2 = p + (b - p).normalized() * d
+        for k in range(steps + 1):
+            t = k / steps
+            q = (1 - t) ** 2 * p0 + 2 * (1 - t) * t * p + t * t * p2
+            out.append((q.x, q.y))
+    return out
+
+
+def bank_matrix(bank):
+    """Bank frame: rotate about the crank axis, mirror for the left bank."""
+    b = BANKS[bank]
+    return (
+        Matrix.Translation((0, CRANK_Y, b["z"]))
+        @ Matrix.Rotation(math.radians(b["beta"]), 4, "Z")
+        @ Matrix.Diagonal((b["mirror"], 1, 1, 1))
+        @ Matrix.Translation((0, -CRANK_Y, 0))
+    )
+
+
+def finish(name, bm, mat, M=None, bevel=0.0, segments=3, angle=35):
+    if M is not None:
+        bm.transform(M)
+        if M.determinant() < 0:  # mirrored: flip faces back outward
+            bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new(name, me)
+    ob.matrix_world = TO_BLENDER
+    scene.collection.objects.link(ob)
+    me.materials.append(MATS[mat])
+    if bevel > 0:
+        mod = ob.modifiers.new("bevel", "BEVEL")
+        mod.width = bevel
+        mod.segments = segments
+        mod.limit_method = "ANGLE"
+        mod.angle_limit = math.radians(angle)
+        mod.use_clamp_overlap = True
+    return ob
+
+
+def prism(name, pts, z0, z1, mat, M=None, bevel=0.03, segments=3):
+    """Extrude a 2D outline (x, y) between two depths along z."""
+    bm = bmesh.new()
+    lo = [bm.verts.new((x, y, z0)) for x, y in pts]
+    hi = [bm.verts.new((x, y, z1)) for x, y in pts]
+    bm.faces.new(list(reversed(lo)))
+    bm.faces.new(hi)
+    n = len(pts)
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new((lo[i], lo[j], hi[j], hi[i]))
+    return finish(name, bm, mat, M, bevel, segments)
+
+
+def box(name, size, center, mat, M=None, bevel=0.02, segments=2):
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    bm.transform(Matrix.Translation(center) @ Matrix.Diagonal((*size, 1)))
+    return finish(name, bm, mat, M, bevel, segments)
+
+
+def cylinder(name, r, h, mat, axis="y", at=(0, 0, 0), M=None, segments=32, r2=None, bevel=0.0):
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=segments, radius1=r, radius2=r if r2 is None else r2, depth=h)
+    # create_cone builds along Z; point it along the requested axis
+    rot = {"z": Matrix(), "y": Matrix.Rotation(math.radians(-90), 4, "X"), "x": Matrix.Rotation(math.radians(90), 4, "Y")}[axis]
+    bm.transform(Matrix.Translation(at) @ rot)
+    return finish(name, bm, mat, M, bevel, 2)
+
+
+# ---------------------------------------------------------------------------
+# Engine block: one casting with both banks, the valley and the skirt.
+# Front profile (x, y) extruded along the crank.
+# ---------------------------------------------------------------------------
+def to_world(bank, x, y):
+    v = bank_matrix(bank) @ Vector((x, y, 0))
+    return v.x, v.y
+
+
+DECK_HALF = 0.8  # half-width of each bank's deck
+inner_deck = to_world("right", -DECK_HALF, DECK_Y)
+outer_deck = to_world("right", DECK_HALF, DECK_Y)
+# Outer bank wall runs down at 45°; it meets the skirt at x = SKIRT_X.
+SKIRT_X = 1.36
+skirt_top_y = outer_deck[1] - (outer_deck[0] - SKIRT_X)
+VALLEY_Y = 2.55
+valley_x = inner_deck[0] - (inner_deck[1] - VALLEY_Y)
+PAN_RAIL = 0.6
+
+right_half = [
+    (valley_x, VALLEY_Y),
+    inner_deck,
+    outer_deck,
+    (SKIRT_X, skirt_top_y),
+    (SKIRT_X, PAN_RAIL),
+]
+profile = [(-x, y) for x, y in reversed(right_half)] + right_half
+# Round the corners like a casting (sharp only where the head bolts on).
+radii = []
+for x, y in profile:
+    on_deck = abs(y - inner_deck[1]) < 1e-3 or abs(y - outer_deck[1]) < 1e-3
+    radii.append(0.04 if on_deck else 0.18)
+prism("block", rounded(profile, radii, 5), BLOCK_BACK, BLOCK_FRONT, "cast_iron", bevel=0.035)
+
+for bank in BANKS:
+    M = bank_matrix(bank)
+    for z in SLICE_Z:
+        # Water-jacket bulge for each cylinder on the outside of the bank
+        cylinder("barrel", 0.5, 1.4, "cast_iron", axis="y", at=(0.38, DECK_Y - 0.85, z), M=M, segments=40, bevel=0.03)
+        # Freeze plug pressed into each jacket
+        cylinder("freeze_plug", 0.12, 0.05, "machined", axis="x", at=(0.9, DECK_Y - 1.05, z), M=M, segments=24)
+    # Head bolt bosses between the cylinders along the outer wall
+    for z in [2.45, 1.25, 0.0, -1.25, -2.45]:
+        cylinder("boss", 0.09, 0.9, "cast_iron", axis="y", at=(DECK_HALF - 0.04, DECK_Y - 0.5, z), M=M, segments=16, bevel=0.015)
+
+# Engine mount pads and a stiffening rib on each side of the skirt
+for sx in (-1, 1):
+    for z in (-0.3, 0.9):
+        box("mount_pad", (0.16, 0.5, 0.55), (sx * (SKIRT_X + 0.06), 1.25, z), "cast_iron", bevel=0.04)
+        for dz in (-0.16, 0.16):
+            cylinder("mount_bolt", 0.045, 0.06, "machined", axis="x", at=(sx * (SKIRT_X + 0.15), 1.3, z + dz), segments=6)
+    box("skirt_rib", (0.07, 0.09, 4.9), (sx * (SKIRT_X + 0.03), 0.85, -0.05), "cast_iron", bevel=0.025)
+
+# ---------------------------------------------------------------------------
+# Cylinder heads + valve covers (built once in the bank frame, used twice)
+# ---------------------------------------------------------------------------
+HEAD_LEN = (BLOCK_BACK + 0.05, BLOCK_FRONT - 0.04)
+
+cover_profile = rounded(
+    [(-0.94, HEAD_TOP + 0.06), (-0.94, HEAD_TOP + 0.42), (-0.62, HEAD_TOP + 0.86), (0.62, HEAD_TOP + 0.9), (0.94, HEAD_TOP + 0.44), (0.94, HEAD_TOP + 0.06)],
+    [0.0, 0.25, 0.3, 0.3, 0.25, 0.0],
+    8,
+)
+
+for bank in BANKS:
+    M = bank_matrix(bank)
+    # Head casting with a slight taper and rounded edges
+    head = rounded([(-1.0, DECK_Y), (1.0, DECK_Y), (0.96, HEAD_TOP), (-0.96, HEAD_TOP)], 0.06, 3)
+    prism("head", head, HEAD_LEN[0], HEAD_LEN[1], "cast_alu", M=M, bevel=0.03)
+    # Head gasket line
+    box("gasket", (2.02, 0.03, HEAD_LEN[1] - HEAD_LEN[0] + 0.02), (0, DECK_Y + 0.015, sum(HEAD_LEN) / 2), "black", M=M, bevel=0.0)
+    # Exhaust-side ribs between the ports, intake-side flange
+    for z in [2.5, 1.25, 0.0, -1.25, -2.5]:
+        box("head_rib", (0.08, 0.5, 0.12), (1.0, DECK_Y + 0.3, z), "cast_alu", M=M, bevel=0.02)
+    box("intake_flange", (0.08, 0.36, HEAD_LEN[1] - HEAD_LEN[0] - 0.2), (-1.0, DECK_Y + 0.32, sum(HEAD_LEN) / 2), "machined", M=M, bevel=0.015)
+
+    # Valve cover: flange + sculpted body
+    box("cover_flange", (1.98, 0.07, HEAD_LEN[1] - HEAD_LEN[0] - 0.04), (0, HEAD_TOP + 0.035, sum(HEAD_LEN) / 2), "paint", M=M, bevel=0.02)
+    prism("cover", cover_profile, HEAD_LEN[0] + 0.12, HEAD_LEN[1] - 0.12, "paint", M=M, bevel=0.14, segments=6)
+    for x in (-0.88, 0.88):
+        for z in [2.3, 1.15, 0.0, -1.15, -2.3]:
+            cylinder("cover_bolt", 0.045, 0.06, "machined", axis="y", at=(x, HEAD_TOP + 0.1, z), M=M, segments=6)
+
+    # Coil-on-plug: one coil over each spark plug (plug sits 0.3 behind the bore centre)
+    for z in SLICE_Z:
+        zc = z - 0.3
+        box("coil", (0.36, 0.22, 0.46), (0.0, HEAD_TOP + 1.0, zc), "black", M=M, bevel=0.05)
+        box("coil_plug", (0.16, 0.12, 0.18), (0.27, HEAD_TOP + 1.0, zc), "black", M=M, bevel=0.03)
+        for dz in (-0.15, 0.15):
+            cylinder("coil_bolt", 0.035, 0.05, "machined", axis="y", at=(-0.12, HEAD_TOP + 1.13, zc + dz), M=M, segments=6)
+    # Coil mounting rail + harness along the cover
+    box("coil_rail", (0.5, 0.05, 4.4), (0.0, HEAD_TOP + 0.88, -0.25), "black", M=M, bevel=0.015)
+    cylinder("harness", 0.045, 4.3, "black", axis="z", at=(0.4, HEAD_TOP + 0.98, -0.25), M=M, segments=12)
+
+# Oil filler cap on the left cover only
+cylinder("oil_cap", 0.17, 0.12, "black", axis="y", at=(-0.42, HEAD_TOP + 0.9, 1.9), M=bank_matrix("left"), segments=12, bevel=0.02)
+
+# ---------------------------------------------------------------------------
+# Oil pan
+# ---------------------------------------------------------------------------
+pan = rounded([(-1.24, PAN_RAIL), (-1.24, 0.42), (-1.06, 0.1), (1.06, 0.1), (1.24, 0.42), (1.24, PAN_RAIL)], [0, 0.12, 0.14, 0.14, 0.12, 0], 4)
+prism("pan", pan, BLOCK_BACK + 0.15, BLOCK_FRONT - 0.15, "cast_alu", bevel=0.12, segments=5)
+box("pan_rail", (2.84, 0.07, BLOCK_FRONT - BLOCK_BACK - 0.06), (0, PAN_RAIL + 0.01, (BLOCK_FRONT + BLOCK_BACK) / 2), "cast_alu", bevel=0.02)
+for sx in (-1.36, 1.36):
+    for z in [2.3, 1.4, 0.5, -0.4, -1.3, -2.2]:
+        cylinder("pan_bolt", 0.04, 0.05, "machined", axis="y", at=(sx, PAN_RAIL + 0.07, z), segments=6)
+for x in (-0.55, 0.0, 0.55):
+    box("pan_rib", (0.06, 0.12, 3.9), (x, 0.13, -0.05), "cast_alu", bevel=0.025)
+
+# ---------------------------------------------------------------------------
+# Front timing cover: wraps the crank snout and the water pump
+# ---------------------------------------------------------------------------
+cover = []
+for i in range(48):
+    a = i / 48 * math.tau
+    # superellipse-ish outline: wide at the bottom (crank), narrower up top (pump)
+    y_mid = 2.05
+    x = 1.0 * math.copysign(abs(math.cos(a)) ** 0.7, math.cos(a))
+    y = y_mid + 1.3 * math.copysign(abs(math.sin(a)) ** 0.8, math.sin(a))
+    if y > y_mid:
+        x *= 1 - 0.35 * (y - y_mid) / 1.3
+    cover.append((x, y))
+prism("timing_cover", cover, BLOCK_FRONT - 0.02, FRONT_Z + 0.08, "cast_alu", bevel=0.06, segments=4)
+for i in range(10):
+    a = i / 10 * math.tau
+    cylinder("tc_bolt", 0.04, 0.05, "machined", axis="z", at=(0.88 * math.cos(a), 2.05 + 1.15 * math.sin(a), FRONT_Z + 0.1), segments=6)
+
+
+# ---------------------------------------------------------------------------
+# More helpers: curves that match three.js, swept tubes, lathed parts
+# ---------------------------------------------------------------------------
+VALVE_X = 0.25
+BELT_Z = FRONT_Z + 0.25  # same plane as the harmonic balancer in Crankshaft.jsx
+
+
+def world_to_frame(x, y, bank="right"):
+    v = bank_matrix(bank).inverted() @ Vector((x, y, 0))
+    return v.x, v.y
+
+
+def catmull_rom(pts, n=60):
+    """Same curve as THREE.CatmullRomCurve3 (centripetal, open)."""
+    P = [Vector(p) for p in pts]
+    l = len(P)
+    out = []
+    for k in range(n + 1):
+        p = (l - 1) * k / n
+        i = int(math.floor(p))
+        w = p - i
+        if i >= l - 1:
+            i, w = l - 2, 1.0
+        p0 = P[i - 1] if i > 0 else 2 * P[0] - P[1]
+        p1, p2 = P[i], P[i + 1]
+        p3 = P[i + 2] if i + 2 < l else 2 * P[l - 1] - P[l - 2]
+        dt0, dt1, dt2 = ((b - a).length ** 0.5 for a, b in ((p0, p1), (p1, p2), (p2, p3)))
+        dt1 = dt1 if dt1 >= 1e-4 else 1.0
+        dt0 = dt0 if dt0 >= 1e-4 else dt1
+        dt2 = dt2 if dt2 >= 1e-4 else dt1
+        q = []
+        for c in range(3):
+            x0, x1, x2, x3 = p0[c], p1[c], p2[c], p3[c]
+            t1 = ((x1 - x0) / dt0 - (x2 - x0) / (dt0 + dt1) + (x2 - x1) / dt1) * dt1
+            t2 = ((x2 - x1) / dt1 - (x3 - x1) / (dt1 + dt2) + (x3 - x2) / dt2) * dt1
+            c2 = -3 * x1 + 3 * x2 - 2 * t1 - t2
+            c3 = 2 * x1 - 2 * x2 + t1 + t2
+            q.append(x1 + t1 * w + c2 * w * w + c3 * w ** 3)
+        out.append(Vector(q))
+    return out
+
+
+def sweep(name, pts, r, mat, M=None, caps=True, radii=None):
+    """Round tube along a polyline (Blender curve, converted to mesh at the end)."""
+    cu = bpy.data.curves.new(name, "CURVE")
+    cu.dimensions = "3D"
+    cu.bevel_depth = r
+    cu.bevel_resolution = 5
+    cu.use_fill_caps = caps
+    sp = cu.splines.new("POLY")
+    sp.points.add(len(pts) - 1)
+    for k, (pt, q) in enumerate(zip(sp.points, pts)):
+        v = (M @ Vector(q)) if M is not None else Vector(q)
+        pt.co = (v.x, v.y, v.z, 1)
+        if radii:
+            pt.radius = radii[k]
+    cu.materials.append(MATS[mat])
+    ob = bpy.data.objects.new(name, cu)
+    ob.matrix_world = TO_BLENDER
+    scene.collection.objects.link(ob)
+    return ob
+
+
+def lathe_bm(profile, segments=48):
+    """Revolve (radius, z) points around the z axis (the crank direction)."""
+    bm = bmesh.new()
+    rings = []
+    for r, z in profile:
+        if r < 1e-6:
+            v = bm.verts.new((0, 0, z))
+            rings.append([v] * segments)
+        else:
+            rings.append([bm.verts.new((r * math.cos(math.tau * k / segments), r * math.sin(math.tau * k / segments), z)) for k in range(segments)])
+    for a, b in zip(rings, rings[1:]):
+        for k in range(segments):
+            j = (k + 1) % segments
+            vs = []
+            for v in (a[k], a[j], b[j], b[k]):
+                if v not in vs:
+                    vs.append(v)
+            if len(vs) >= 3:
+                bm.faces.new(vs)
+    return bm
+
+
+def lathe(name, profile, mat, at, segments=48, bevel=0.0):
+    bm = lathe_bm(profile, segments)
+    bm.transform(Matrix.Translation(at))
+    return finish(name, bm, mat, None, bevel, 2)
+
+
+# ---------------------------------------------------------------------------
+# Intake: composite manifold in the valley. A central plenum with a "V8"
+# engine cover on top, eight runners sweeping out to the heads, a throttle
+# body at the front.
+# ---------------------------------------------------------------------------
+PLENUM_Z = (-2.25, 2.0)
+plenum = rounded([(-0.95, 3.55), (0.95, 3.55), (1.02, 4.2), (0.7, 4.62), (-0.7, 4.62), (-1.02, 4.2)], [0.2, 0.2, 0.3, 0.35, 0.35, 0.3], 6)
+prism("plenum", plenum, PLENUM_Z[0], PLENUM_Z[1], "composite", bevel=0.12, segments=5)
+# Raised cover panel with grooves either side of the badge
+cover_top = rounded([(-0.62, 4.6), (0.62, 4.6), (0.56, 4.7), (-0.56, 4.7)], 0.04, 3)
+prism("engine_cover", cover_top, PLENUM_Z[0] + 0.25, PLENUM_Z[1] - 0.25, "black", bevel=0.03)
+for x in (-0.42, 0.42):
+    box("cover_ridge", (0.06, 0.05, 3.2), (x, 4.73, -0.4), "composite", bevel=0.02)
+
+# "V8" badge, lying on the cover and readable from the front
+cu = bpy.data.curves.new("v8", "FONT")
+cu.body = "V8"
+cu.size = 0.62
+cu.extrude = 0.025
+cu.align_x = "CENTER"
+cu.align_y = "CENTER"
+txt = bpy.data.objects.new("v8", cu)
+scene.collection.objects.link(txt)
+dg = bpy.context.evaluated_depsgraph_get()
+me = bpy.data.meshes.new_from_object(txt.evaluated_get(dg))
+bpy.data.objects.remove(txt)
+bm = bmesh.new()
+bm.from_mesh(me)
+bm.transform(Matrix.Translation((0, 4.73, 1.05)) @ Matrix.Rotation(math.radians(-90), 4, "X"))
+finish("badge", bm, "badge")
+
+intake_points = lambda: [  # noqa: E731  (same as ports.js intakeCurve)
+    (*world_to_frame(0.85, 3.95), 0),
+    (-0.8, DECK_Y + 0.32, 0),
+    (-VALVE_X - 0.1, DECK_Y + 0.18, 0),
+    (-VALVE_X, DECK_Y + 0.02, 0),
+]
+for bank in BANKS:
+    M = bank_matrix(bank)
+    for z in SLICE_Z:
+        curve = [p + Vector((0, 0, z)) for p in catmull_rom(intake_points(), 50)]
+        runner = [p for p in curve if p.x < -0.95]  # stops at the head's intake face
+        # Lift the runner start up into the plenum and give it a bellmouth flare
+        start = runner[0] + Vector((0.35, 0.18, 0))
+        pts = [start] + runner
+        radii = [1.25] + [1.0] * len(runner)
+        sweep("runner", pts, 0.17, "composite", M=M, radii=radii)
+        # Bolt-on flange where the runner meets the head
+        end = runner[-1]
+        box("runner_flange", (0.06, 0.44, 0.44), (end.x + 0.02, end.y, z), "composite", M=M, bevel=0.04)
+
+# Throttle body + rubber intake elbow at the front of the plenum
+TB = Vector((0, 4.15, PLENUM_Z[1]))
+lathe(
+    "throttle_body",
+    [(0, -0.05), (0.36, -0.05), (0.36, 0.05), (0.3, 0.08), (0.3, 0.34), (0.34, 0.36), (0.34, 0.42), (0.27, 0.42), (0.27, 0.0), (0, 0.0)],
+    "cast_alu",
+    TB,
+    segments=48,
+)
+box("tb_motor", (0.26, 0.42, 0.26), (0.42, 4.15, PLENUM_Z[1] + 0.2), "black", bevel=0.05)
+elbow = catmull_rom([(0, 4.15, PLENUM_Z[1] + 0.42), (0, 4.2, PLENUM_Z[1] + 0.95), (0.35, 4.55, PLENUM_Z[1] + 1.55), (0.95, 4.75, PLENUM_Z[1] + 1.85)], 40)
+# Bellows ribs on the elbow
+rib = [1.0 + 0.08 * (math.sin(k * 1.4) > 0.6) for k in range(len(elbow))]
+sweep("intake_elbow", elbow, 0.3, "rubber", radii=rib)
+# Hose clamps
+for k in (2, len(elbow) - 3):
+    a, b = elbow[k], elbow[k + 1]
+    sweep("clamp", [a, b], 0.33, "machined")
+
+# ---------------------------------------------------------------------------
+# Exhaust: cast-iron log manifolds bolted to each head, downpipe at the back.
+# Stubs follow ports.js exhaustCurve, which ends inside the log.
+# ---------------------------------------------------------------------------
+LOG = (1.72, DECK_Y + 0.02)
+exhaust_points = [
+    (VALVE_X, DECK_Y + 0.02, 0),
+    (VALVE_X + 0.08, DECK_Y + 0.18, 0),
+    (0.75, DECK_Y + 0.38, 0),
+    (1.3, DECK_Y + 0.36, 0),
+    (1.62, DECK_Y + 0.16, 0),
+    (LOG[0], LOG[1], 0),
+]
+LOG_Z = (-2.5, 2.3)
+for bank in BANKS:
+    M = bank_matrix(bank)
+    for z in SLICE_Z:
+        curve = [p + Vector((0, 0, z)) for p in catmull_rom(exhaust_points, 60)]
+        stub = [p for p in curve if p.x > 0.98]
+        sweep("ex_stub", stub, 0.16, "cast_exhaust", M=M)
+        # Port flange with two studs
+        f = stub[0]
+        box("ex_flange", (0.08, 0.42, 0.5), (1.04, f.y, z), "cast_exhaust", M=M, bevel=0.03)
+        for dz in (-0.17, 0.17):
+            cylinder("ex_nut", 0.045, 0.06, "machined", axis="x", at=(1.1, f.y - 0.12, z + dz), M=M, segments=6)
+    # The log itself, a little fatter toward the outlet at the back
+    log = [Vector((LOG[0], LOG[1], LOG_Z[1] - k * (LOG_Z[1] - LOG_Z[0]) / 20)) for k in range(21)]
+    sweep("ex_log", log, 0.22, "cast_exhaust", M=M, radii=[0.9 + 0.2 * k / 20 for k in range(21)])
+    # Casting ribs across the log between the stubs
+    for z in (1.25, 0.0, -1.25):
+        box("ex_rib", (0.08, 0.3, 0.06), (LOG[0] + 0.12, LOG[1] - 0.12, z), "cast_exhaust", M=M, bevel=0.02)
+
+    # Downpipe from the back of the log, curving down under the car (world coords)
+    mx = BANKS[bank]["mirror"]
+    lx, ly, _ = M @ Vector((LOG[0], LOG[1], LOG_Z[0]))
+    down = catmull_rom([(lx, ly, LOG_Z[0] + 0.15), (lx, ly - 0.05, LOG_Z[0] - 0.35), (lx - mx * 0.15, ly - 0.7, LOG_Z[0] - 0.75), (lx - mx * 0.25, 0.1, LOG_Z[0] - 1.0)], 40)
+    sweep("downpipe", down, 0.24, "cast_exhaust")
+    sweep("down_flange", [down[-1] - Vector((0, 0.02, 0)), down[-1] - Vector((0, 0.1, 0))], 0.34, "machined")
+
+# ---------------------------------------------------------------------------
+# Front accessory drive: serpentine belt round the crank, A/C compressor,
+# alternator, water pump, power steering pump and an automatic tensioner.
+# Pulleys are separate objects ("pulley_*") so the website can spin them.
+# ---------------------------------------------------------------------------
+# (name, x, y, radius, wrap): wrap +1 = ribbed side, -1 = belt's back side.
+# Listed counter-clockwise round the belt loop.
+PULLEYS = [
+    ("crank", 0.0, CRANK_Y, 0.55, 1),
+    ("ac", 2.0, 1.2, 0.3, 1),
+    ("alternator", 1.75, 2.9, 0.2, 1),
+    ("pump", 0.0, 2.95, 0.38, 1),
+    ("steering", -1.7, 2.85, 0.3, 1),
+    ("tensioner", -1.35, 2.0, 0.17, -1),
+]
+BELT_T = 0.05  # thickness
+BELT_W = 0.24  # width
+
+
+def serpentine(pulleys, steps=24):
+    n = len(pulleys)
+    tangents = []
+    for i in range(n):
+        _, ax, ay, ar, asg = pulleys[i]
+        _, bx, by, br, bsg = pulleys[(i + 1) % n]
+        ra, rb = (ar + BELT_T / 2) * asg, (br + BELT_T / 2) * bsg
+        D = Vector((bx - ax, by - ay))
+        k = rb - ra
+        L = math.sqrt(D.length_squared - k * k)
+        ang = math.atan2(D.y, D.x) - math.atan2(k, L)
+        d = Vector((math.cos(ang), math.sin(ang)))
+        nl = Vector((-d.y, d.x))
+        tangents.append((Vector((ax, ay)) - ra * nl, Vector((bx, by)) - rb * nl))
+    pts = []
+    for i in range(n):
+        _, cx, cy, r, sg = pulleys[i]
+        R = r + BELT_T / 2
+        pin, pout = tangents[i - 1][1], tangents[i][0]
+        a0 = math.atan2(pin.y - cy, pin.x - cx)
+        a1 = math.atan2(pout.y - cy, pout.x - cx)
+        sweep_a = (a1 - a0) % math.tau if sg > 0 else -((a0 - a1) % math.tau)
+        m = max(2, int(abs(sweep_a) / math.tau * steps * 4))
+        for k in range(m + 1):
+            a = a0 + sweep_a * k / m
+            q = Vector((cx + R * math.cos(a), cy + R * math.sin(a)))
+            if not pts or (q - pts[-1]).length > 1e-4:
+                pts.append(q)
+    return pts
+
+
+belt = serpentine(PULLEYS)
+bm = bmesh.new()
+rings = []
+n = len(belt)
+for i, p in enumerate(belt):
+    d = (belt[(i + 1) % n] - belt[i - 1]).normalized()
+    nl = Vector((-d.y, d.x))
+    ring = []
+    for off, zz in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+        q = p + nl * (off * BELT_T / 2)
+        ring.append(bm.verts.new((q.x, q.y, BELT_Z + zz * BELT_W / 2)))
+    rings.append(ring)
+for i in range(n):
+    a, b = rings[i], rings[(i + 1) % n]
+    for k in range(4):
+        j = (k + 1) % 4
+        bm.faces.new((a[k], a[j], b[j], b[k]))
+finish("belt", bm, "rubber")
+
+
+def pulley(name, x, y, r, ribbed, hub=0.12):
+    """A pulley with a ribbed (poly-V) or smooth rim, dished face and hub nut."""
+    w = BELT_W / 2 + 0.02
+    rim = [(r - 0.03, -w - 0.01), (r + 0.02, -w), (r + 0.02, -w + 0.02)]
+    if ribbed:
+        for k in range(7):
+            z = -w + 0.03 + k * (2 * w - 0.06) / 6
+            rim.append((r - 0.012 if k % 2 else r, z))
+    else:
+        rim.append((r, 0))
+    rim += [(r + 0.02, w - 0.02), (r + 0.02, w), (r - 0.03, w + 0.01)]
+    prof = [(0, -w + 0.02), (r - 0.05, -w + 0.02)] + rim + [(r * 0.72, w - 0.04), (hub + 0.03, w - 0.02), (hub, w + 0.06), (0, w + 0.06)]
+    bm = lathe_bm(prof, 56)
+    ob = finish(f"pulley_{name}", bm, "machined" if ribbed else "black")
+    ob.matrix_world = TO_BLENDER @ Matrix.Translation((x, y, BELT_Z))
+    ob["radius"] = r
+    # hex nut in the middle, parented so it spins too
+    nut = cylinder(f"pulley_{name}_nut", 0.06, 0.08, "machined", axis="z", at=(x, y, BELT_Z + w + 0.08), segments=6)
+    return ob, nut
+
+
+spinning = []
+for name, x, y, r, sg in PULLEYS:
+    if name == "crank":
+        continue  # the harmonic balancer is drawn (and turned) by Crankshaft.jsx
+    ob, nut = pulley(name, x, y, r, ribbed=sg > 0)
+    ob["wrap"] = sg
+    spinning.append((ob, nut))
+
+# Accessory bodies behind their pulleys (they don't spin)
+zb = BELT_Z - BELT_W / 2 - 0.04  # back face of the pulleys
+# Alternator: finned case, rear housing, wiring post
+lathe("alternator", [(0, zb - 0.62), (0.36, zb - 0.62), (0.4, zb - 0.55), (0.4, zb - 0.1), (0.3, zb - 0.02), (0.08, zb - 0.02), (0.08, zb + 0.02), (0, zb + 0.02)], "cast_alu", (1.75, 2.9, 0), segments=40, bevel=0.0)
+for k in range(12):
+    a = k / 12 * math.tau
+    box("alt_fin", (0.03, 0.06, 0.3), (1.75 + 0.41 * math.cos(a), 2.9 + 0.41 * math.sin(a), zb - 0.32), "cast_alu", bevel=0.0)
+cylinder("alt_post", 0.05, 0.16, "machined", axis="z", at=(1.95, 3.1, zb - 0.68))
+# A/C compressor: long body, clutch face, two hose fittings on top
+lathe("ac", [(0, zb - 1.0), (0.32, zb - 1.0), (0.36, zb - 0.92), (0.36, zb - 0.1), (0.3, zb - 0.02), (0, zb - 0.02)], "cast_alu", (2.0, 1.2, 0), segments=40)
+for k, dz in enumerate((-0.35, -0.7)):
+    box("ac_fitting", (0.16, 0.2, 0.16), (2.0, 1.62, zb + dz), "black", bevel=0.03)
+# Water pump body bolted to the timing cover
+lathe("pump_body", [(0, FRONT_Z + 0.06), (0.36, FRONT_Z + 0.06), (0.3, zb - 0.06), (0.14, zb - 0.02), (0.06, zb + 0.02), (0, zb + 0.02)], "cast_alu", (0, 2.95, 0), segments=40)
+# Power-steering pump with its fluid reservoir and cap
+lathe("ps_pump", [(0, zb - 0.55), (0.3, zb - 0.55), (0.3, zb - 0.05), (0.1, zb - 0.02), (0, zb - 0.02)], "cast_alu", (-1.7, 2.85, 0), segments=40)
+cylinder("ps_reservoir", 0.24, 0.34, "black", axis="y", at=(-1.7, 3.3, zb - 0.3), segments=32, bevel=0.03)
+cylinder("ps_cap", 0.17, 0.08, "black", axis="y", at=(-1.7, 3.5, zb - 0.3), segments=12, bevel=0.015)
+# Tensioner: spring can + arm out to its pulley
+cylinder("tensioner_can", 0.2, 0.22, "black", axis="z", at=(-1.0, 1.75, zb - 0.1), segments=32, bevel=0.03)
+box("tensioner_arm", (0.5, 0.12, 0.08), (-1.18, 1.88, zb - 0.02), "black", M=None, bevel=0.03)
+# Brackets tying the accessories back to the heads/block
+for x, y, w, h in ((1.75, 2.9, 0.9, 0.9), (-1.7, 2.85, 0.8, 0.8), (2.0, 1.2, 0.8, 0.7)):
+    prism("bracket", rounded([(x - w / 2, y - h / 2), (x + w / 2, y - h / 2), (x + w / 2, y + h / 2), (x - w / 2, y + h / 2)], 0.15, 4), BLOCK_FRONT - 0.02, zb - 0.62 if x != 2.0 else zb - 1.02, "cast_alu", bevel=0.02)
+
+
+# ---------------------------------------------------------------------------
+# Bake: apply modifiers, merge by material, smooth shading, export.
+# ---------------------------------------------------------------------------
+bpy.ops.object.select_all(action="SELECT")
+bpy.context.view_layer.objects.active = scene.objects[0]
+bpy.ops.object.convert(target="MESH")
+
+# Spinning pulleys: smooth-shade them and parent each hex nut to its pulley
+for ob, nut in spinning:
+    for o in (ob, nut):
+        o.data.shade_smooth()
+        o.data.set_sharp_from_angle(angle=math.radians(32))
+    m = nut.matrix_world.copy()
+    nut.parent = ob
+    nut.matrix_world = m
+
+for name, mat in MATS.items():
+    objs = [o for o in scene.objects if o.type == "MESH" and o.data.materials and o.data.materials[0] == mat and not o.name.startswith("pulley_")]
+    if not objs:
+        continue
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    if len(objs) > 1:
+        bpy.ops.object.join()
+    ob = bpy.context.view_layer.objects.active
+    ob.name = f"ext_{name}"
+    ob.data.name = f"ext_{name}"
+    ob.data.shade_smooth()
+    ob.data.set_sharp_from_angle(angle=math.radians(32))
+
+bpy.ops.export_scene.gltf(
+    filepath=OUT,
+    export_format="GLB",
+    export_apply=True,
+    export_yup=True,
+    export_normals=True,
+    export_materials="EXPORT",
+    export_extras=True,
+)
+print("EXPORTED", OUT, "objects:", len(scene.objects))
+
+# ---------------------------------------------------------------------------
+# Optional preview render (to check the shapes)
+# ---------------------------------------------------------------------------
+if PREVIEW:
+    target = bpy.data.objects.new("target", None)
+    target.location = TO_BLENDER @ Vector((0, 2.6, 0))
+    scene.collection.objects.link(target)
+    cam_data = bpy.data.cameras.new("cam")
+    cam_data.lens = 50
+    cam = bpy.data.objects.new("cam", cam_data)
+    cam.location = TO_BLENDER @ Vector((9.5, 6.5, 12.5))
+    scene.collection.objects.link(cam)
+    track = cam.constraints.new("TRACK_TO")
+    track.target = target
+    scene.camera = cam
+
+    scene.render.engine = "BLENDER_WORKBENCH"
+    shading = scene.display.shading
+    shading.light = "STUDIO"
+    shading.color_type = "MATERIAL"
+    shading.show_cavity = True
+    shading.cavity_type = "BOTH"
+    shading.show_shadows = True
+    scene.render.resolution_x = 1280
+    scene.render.resolution_y = 860
+    scene.render.filepath = PREVIEW
+    bpy.ops.render.render(write_still=True)
+    print("PREVIEW", PREVIEW)

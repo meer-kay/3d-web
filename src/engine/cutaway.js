@@ -15,7 +15,7 @@ export const cutawayUniforms = {
   uTime: { value: 0 },
   uTrail: { value: Array.from({ length: TRAIL }, () => new THREE.Vector3(0.5, 0.5, 0)) },
   uReveal: { value: 0 },
-  uEdgeColor: { value: new THREE.Color('#ff6a2a').multiplyScalar(3) },
+  uEdgeColor: { value: new THREE.Color('#ff6a2a').multiplyScalar(4) },
 }
 
 // Ashima Arts 3D simplex noise (MIT)
@@ -84,9 +84,10 @@ float cutawayMask() {
   float m = 0.0;
   for (int i = 0; i < ${TRAIL}; i++) {
     vec3 t = uTrail[i];
-    if (t.z <= 0.0001) continue;
-    float d = length((uv - t.xy) * asp) + n * t.z * 0.35 + n2 * 0.012;
-    m = max(m, 1.0 - smoothstep(t.z * 0.55, t.z, d));
+    float r = t.z;
+    if (r <= 0.0001) continue;
+    float d = length((uv - t.xy) * asp) + n * r * 0.35 + n2 * 0.012;
+    m = max(m, 1.0 - smoothstep(r * 0.55, r, d));
   }
 
   // Global dissolve: burns the casing away in noisy patches as uReveal goes 0 -> 1.
@@ -118,11 +119,51 @@ export function cutaway(material) {
   return material
 }
 
+// Procedural casting texture: fine grain + blotches, used as bump + roughness
+// so flat surfaces read as sand-cast metal instead of plastic.
+function castingTexture() {
+  const size = 256
+  // Soft blotches: random values on a coarse grid, scaled up with smoothing.
+  const coarse = document.createElement('canvas')
+  coarse.width = coarse.height = 24
+  const cctx = coarse.getContext('2d')
+  const cimg = cctx.createImageData(24, 24)
+  for (let i = 0; i < 24 * 24; i++) {
+    const v = 135 + Math.random() * 40
+    cimg.data.set([v, v, v, 255], i * 4)
+  }
+  cctx.putImageData(cimg, 0, 0)
+
+  const c = document.createElement('canvas')
+  c.width = c.height = size
+  const ctx = c.getContext('2d')
+  ctx.imageSmoothingEnabled = true
+  ctx.drawImage(coarse, 0, 0, size, size)
+
+  // Fine sand-cast grain on top.
+  const img = ctx.getImageData(0, 0, size, size)
+  for (let i = 0; i < size * size; i++) {
+    const g = (Math.random() - 0.5) * 60
+    for (let k = 0; k < 3; k++) img.data[i * 4 + k] = Math.min(255, Math.max(0, img.data[i * 4 + k] + g))
+  }
+  ctx.putImageData(img, 0, 0)
+
+  const tex = new THREE.CanvasTexture(c)
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping
+  tex.repeat.set(2, 2)
+  return tex
+}
+export const casting = typeof document !== 'undefined' ? castingTexture() : null
+
 const std = (params) => cutaway(new THREE.MeshStandardMaterial(params))
+const phys = (params) => cutaway(new THREE.MeshPhysicalMaterial(params))
 
 // Exterior materials (all cut by the mask)
-export const castMetal = std({ color: '#4a5059', metalness: 0.65, roughness: 0.45 })
-export const polishedAlu = std({ color: '#c3c8ce', metalness: 1, roughness: 0.16 })
-export const chrome = std({ color: '#eceef0', metalness: 1, roughness: 0.06 })
-export const blackPlastic = std({ color: '#1a1c20', metalness: 0.2, roughness: 0.5 })
-export const paint = std({ color: '#ff6a2a', metalness: 0.35, roughness: 0.32 })
+export const castMetal = std({ color: '#5b616a', metalness: 0.7, roughness: 0.55, roughnessMap: casting, bumpMap: casting, bumpScale: 0.6 })
+export const polishedAlu = std({ color: '#c9ced4', metalness: 1, roughness: 0.14 })
+export const chrome = std({ color: '#f2f4f6', metalness: 1, roughness: 0.04 })
+export const blackPlastic = std({ color: '#16181b', metalness: 0.1, roughness: 0.45 })
+export const rubberHose = std({ color: '#0f1012', metalness: 0, roughness: 0.75 })
+export const anodized = std({ color: '#2c6fd6', metalness: 0.8, roughness: 0.3 })
+// Powder-coated valve covers with a clear lacquer on top
+export const paint = phys({ color: '#e8541c', metalness: 0.2, roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.08 })

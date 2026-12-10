@@ -56,12 +56,15 @@ export default function CameraRig() {
     camera.position.lerp(wantPos, k)
     camera.lookAt(look.current)
 
+    rig.spin = lerp(a.spin, b.spin, f)
+
     // Casing reveal: scroll shot, or forced by the X-ray toggle / "see inside" hover.
     const { xray, peek, scene, setScene } = useEngineStore.getState()
     const want = Math.max(lerp(a.reveal, b.reveal, smooth(0.35, 1, frac)), xray || peek ? 1 : 0)
     reveal.current += (want - reveal.current) * (1 - Math.exp(-dt * 2.5))
     cutawayUniforms.uReveal.value = reveal.current < 0.002 ? 0 : reveal.current
-    rig.mouse = lerp(a.mouse, b.mouse, f) * (1 - reveal.current)
+    // The mouse cut fades out as soon as you start scrolling away from a section.
+    rig.mouse = lerp(a.mouse, b.mouse, smooth(0.04, 0.3, frac)) * (1 - reveal.current)
 
     // Stroke sections: the scrollbar *is* the crankshaft.
     const strokeShot = index - FIRST_STROKE_SHOT

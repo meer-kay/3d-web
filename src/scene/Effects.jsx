@@ -1,13 +1,15 @@
-import { EffectComposer, Bloom, ToneMapping } from '@react-three/postprocessing'
+import { EffectComposer, Bloom, ToneMapping, N8AO, SMAA } from '@react-three/postprocessing'
 import { ToneMappingMode } from 'postprocessing'
 
-// Bloom only picks up colours brighter than 1 (spark, combustion flash),
-// so the rest of the scene stays crisp.
+// Ambient occlusion darkens creases and contact points (what makes it look
+// solid). Bloom only picks up colours brighter than 1 (spark, flash, cut edges).
 export default function Effects() {
   return (
-    <EffectComposer multisampling={4}>
-      <Bloom mipmapBlur luminanceThreshold={1} luminanceSmoothing={0.2} intensity={1.2} />
+    <EffectComposer multisampling={0}>
+      <N8AO aoRadius={0.8} distanceFalloff={1} intensity={2.2} quality="medium" halfRes />
+      <Bloom mipmapBlur luminanceThreshold={2} luminanceSmoothing={0.3} intensity={1.1} />
       <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+      <SMAA />
     </EffectComposer>
   )
 }
