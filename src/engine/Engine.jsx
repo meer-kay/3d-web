@@ -2,7 +2,6 @@ import EngineClock from './EngineClock'
 import Crankshaft from './Crankshaft'
 import Cylinder from './Cylinder'
 import Timing from './Timing'
-import Exterior from './Exterior'
 import Xray from './Xray'
 import CombustionLight from './effects/CombustionLight'
 import { CYLINDERS } from './layout'
@@ -26,7 +25,6 @@ export default function Engine() {
 
         {/* solid outside (cut by the mouse) and the x-ray glass underneath it */}
         <ExteriorModel />
-        <Exterior />
         <Details />
         <Xray />
       </group>

@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { RoundedBox } from '@react-three/drei'
 import * as THREE from 'three'
 import { CRANK_Y, DECK_Y } from './kinematics'
-import { BANKS, frameProps, SLICE_Z, FRONT_Z, CHAIN_Z } from './layout'
+import { BANKS, frameProps, SLICE_Z, FRONT_Z } from './layout'
 import { castMetal, polishedAlu, blackPlastic, rubberHose, anodized, chrome } from './cutaway'
 
 const HALF_PI = Math.PI / 2
@@ -77,15 +77,6 @@ export default function Details() {
         </mesh>
       </group>
 
-      {/* starter motor by the bellhousing */}
-      <group position={[-1.38, 0.85, CHAIN_Z + 0.35]}>
-        <mesh rotation-x={HALF_PI} material={castMetal} castShadow>
-          <cylinderGeometry args={[0.24, 0.24, 0.9, 24]} />
-        </mesh>
-        <mesh position={[0.05, 0.3, 0.1]} rotation-x={HALF_PI} material={polishedAlu}>
-          <cylinderGeometry args={[0.11, 0.11, 0.45, 16]} />
-        </mesh>
-      </group>
 
     </group>
   )

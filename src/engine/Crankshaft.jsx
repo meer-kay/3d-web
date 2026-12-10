@@ -90,15 +90,7 @@ export default function Crankshaft() {
           </mesh>
         </group>
 
-        {/* flywheel */}
-        <group position={[0, 0, CHAIN_Z - 0.7]}>
-          <mesh rotation-x={HALF_PI} material={darkSteel} castShadow>
-            <cylinderGeometry args={[1.0, 1.0, 0.14, 64]} />
-          </mesh>
-          <mesh position={[0, 0.9, -0.075]} material={timingRed}>
-            <boxGeometry args={[0.05, 0.14, 0.01]} />
-          </mesh>
-        </group>
+        {/* the flywheel is part of the Blender model (ExteriorModel.jsx) */}
       </group>
     </group>
   )

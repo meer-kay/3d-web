@@ -625,6 +625,128 @@ for x, y, w, h in ((1.75, 2.9, 0.9, 0.9), (-1.7, 2.85, 0.8, 0.8), (2.0, 1.2, 0.8
 
 
 # ---------------------------------------------------------------------------
+# Rear: cast timing-chain cover, rear main seal, flywheel with ring gear,
+# starter motor. (The chain and cam sprockets are drawn by Timing.jsx.)
+# ---------------------------------------------------------------------------
+CHAIN_Z = -2.75
+CAM_X = VALVE_X + 1.2 * math.sin(math.radians(15))
+CAM_Y = DECK_Y + 1.2 * math.cos(math.radians(15))
+cams = []
+for bank in BANKS:
+    for x in (-CAM_X, CAM_X):
+        v = bank_matrix(bank) @ Vector((x, CAM_Y, 0))
+        cams.append((v.x, v.y))
+cams.sort(key=lambda c: math.atan2(c[1] - 2.8, c[0]))  # counter-clockwise from the right
+SPROCKET_R = 0.44
+COVER_Z = (CHAIN_Z - 0.26, CHAIN_Z + 0.12)
+
+
+def hull_outline(extra):
+    loop = [("crank", 0.0, CRANK_Y, 0.22 + extra, 1)] + [("cam", x, y, SPROCKET_R + extra, 1) for x, y in cams]
+    return [(p.x, p.y) for p in serpentine(loop, steps=40)]
+
+
+outline = hull_outline(0.2)
+prism("chain_cover", outline, COVER_Z[0], COVER_Z[1], "cast_alu", bevel=0.07, segments=4)
+# Gasket flange lip round the edge
+prism("chain_cover_lip", hull_outline(0.26), COVER_Z[1] - 0.08, COVER_Z[1], "cast_alu", bevel=0.02)
+# Bolts every ~0.45 round the cover
+bolt_loop = hull_outline(0.12)
+acc = 0.0
+for a, b in zip(bolt_loop, bolt_loop[1:] + bolt_loop[:1]):
+    acc += (Vector(b) - Vector(a)).length
+    if acc > 0.45:
+        acc = 0.0
+        cylinder("cc_bolt", 0.045, 0.06, "machined", axis="z", at=(b[0], b[1], COVER_Z[0] - 0.02), segments=6)
+# Domes over each cam sprocket, with the cam sensor on one of them
+for k, (x, y) in enumerate(cams):
+    lathe("cam_dome", [(0, COVER_Z[0] + 0.02), (0.56, COVER_Z[0] + 0.02), (0.5, COVER_Z[0] - 0.07), (0.3, COVER_Z[0] - 0.12), (0, COVER_Z[0] - 0.12)], "cast_alu", (x, y, 0), segments=40)
+x, y = cams[0]
+cylinder("cam_sensor", 0.1, 0.2, "black", axis="z", at=(x + 0.15, y + 0.1, COVER_Z[0] - 0.2), segments=20, bevel=0.02)
+box("cam_sensor_plug", (0.14, 0.18, 0.12), (x + 0.15, y + 0.28, COVER_Z[0] - 0.24), "black", bevel=0.03)
+# Stiffening ribs radiating from the crank boss toward the cams
+for x, y in cams:
+    d = Vector((x, y - CRANK_Y))
+    length = d.length - SPROCKET_R - 0.55
+    mid = Vector((0, CRANK_Y)) + d.normalized() * (0.55 + length / 2)
+    rot = Matrix.Rotation(math.atan2(d.y, d.x), 4, "Z")
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    bm.transform(Matrix.Translation((mid.x, mid.y, COVER_Z[0] - 0.03)) @ rot @ Matrix.Diagonal((length, 0.1, 0.1, 1)))
+    finish("cc_rib", bm, "cast_alu", None, 0.03, 2)
+# Rear main seal housing round the crank
+lathe("seal_housing", [(0, COVER_Z[0] + 0.02), (0.62, COVER_Z[0] + 0.02), (0.6, COVER_Z[0] - 0.1), (0.42, COVER_Z[0] - 0.14), (0.3, COVER_Z[0] - 0.24), (0, COVER_Z[0] - 0.24)], "cast_alu", (0, CRANK_Y, 0), segments=48)
+for k in range(6):
+    a = k / 6 * math.tau + 0.3
+    cylinder("seal_bolt", 0.035, 0.05, "machined", axis="z", at=(0.52 * math.cos(a), CRANK_Y + 0.52 * math.sin(a), COVER_Z[0] - 0.12), segments=6)
+
+
+def filled_plate(loops, z0, z1):
+    """Flat plate from closed 2D loops (first = outline, rest = holes)."""
+    bm = bmesh.new()
+    edges = []
+    for loop in loops:
+        vs = [bm.verts.new((x, y, z0)) for x, y in loop]
+        edges += [bm.edges.new((vs[i], vs[(i + 1) % len(vs)])) for i in range(len(vs))]
+    res = bmesh.ops.triangle_fill(bm, use_beauty=True, use_dissolve=True, edges=edges)
+    faces = [f for f in res["geom"] if isinstance(f, bmesh.types.BMFace)]
+    ext = bmesh.ops.extrude_face_region(bm, geom=faces)
+    bmesh.ops.translate(bm, verts=[v for v in ext["geom"] if isinstance(v, bmesh.types.BMVert)], vec=(0, 0, z1 - z0))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    return bm
+
+
+def circle(r, n, cx=0.0, cy=0.0, reverse=False):
+    pts = [(cx + r * math.cos(math.tau * k / n), cy + r * math.sin(math.tau * k / n)) for k in range(n)]
+    return pts[::-1] if reverse else pts
+
+
+# Flywheel, built round its own centre so the website can spin it
+FLY_Z = CHAIN_Z - 0.75
+fly = bmesh.new()
+parts = []
+# flexplate with six lightening holes
+parts.append(filled_plate([circle(0.98, 96)] + [circle(0.13, 24, 0.62 * math.cos(a), 0.62 * math.sin(a), True) for a in (k * math.tau / 6 + 0.26 for k in range(6))], -0.04, 0.04))
+# ring gear: 110 teeth round the rim
+teeth = []
+N = 110
+for k in range(N):
+    a0 = math.tau * k / N
+    step = math.tau / N
+    for frac, r in ((0.0, 1.0), (0.18, 1.08), (0.5, 1.08), (0.68, 1.0)):
+        a = a0 + step * frac
+        teeth.append((r * math.cos(a), r * math.sin(a)))
+parts.append(filled_plate([teeth, circle(0.9, 110, reverse=True)], -0.08, 0.06))
+# crank flange / hub reaching forward to the seal housing
+parts.append(lathe_bm([(0, 0.04), (0.3, 0.04), (0.3, 0.12), (0.22, 0.5), (0, 0.5)], 40))
+for part in parts:
+    me = bpy.data.meshes.new("tmp")
+    part.to_mesh(me)
+    part.free()
+    fly.from_mesh(me)
+    bpy.data.meshes.remove(me)
+fly_ob = finish("pulley_flywheel", fly, "cast_iron")
+fly_ob.matrix_world = TO_BLENDER @ Matrix.Translation((0, CRANK_Y, FLY_Z))
+fly_ob["radius"] = 0.55  # same ratio as the balancer: turns with the crank
+fly_ob["wrap"] = 1
+fly_bolts = []
+for k in range(6):
+    a = k / 6 * math.tau
+    fly_bolts.append(cylinder("fly_bolt", 0.05, 0.07, "machined", axis="z", at=(0.2 * math.cos(a), CRANK_Y + 0.2 * math.sin(a), FLY_Z - 0.06), segments=6))
+fly_mark = box("fly_mark", (0.05, 0.16, 0.02), (0, CRANK_Y + 0.88, FLY_Z - 0.05), "paint", bevel=0.0)
+spinning.append((fly_ob, None))
+
+# Starter motor beside the oil pan, nose reaching back to the ring gear
+SX, SY = -1.7, 0.75
+lathe("starter", [(0, -2.25), (0.22, -2.25), (0.27, -2.32), (0.27, -3.05), (0.22, -3.12), (0, -3.12)], "black", (SX, SY, 0), segments=40)
+lathe("starter_nose", [(0, -3.1), (0.24, -3.1), (0.2, -3.5), (0, -3.5)], "cast_alu", (SX, SY, 0), segments=32)
+box("starter_ear", (0.85, 0.3, 0.14), (SX + 0.45, SY + 0.05, -3.42), "cast_alu", bevel=0.04)
+lathe("solenoid", [(0, -2.35), (0.12, -2.35), (0.13, -2.4), (0.13, -3.0), (0, -3.0)], "machined", (SX + 0.05, SY + 0.36, 0), segments=24)
+cylinder("starter_post", 0.04, 0.1, "machined", axis="z", at=(SX + 0.05, SY + 0.36, -2.3), segments=6)
+sweep("starter_cable", catmull_rom([(SX + 0.05, SY + 0.36, -2.3), (SX + 0.1, SY + 0.5, -2.0), (SX + 0.35, SY + 0.9, -1.8), (SX + 0.4, SY + 1.4, -1.9)], 20), 0.045, "rubber")
+
+
+# ---------------------------------------------------------------------------
 # Bake: apply modifiers, merge by material, smooth shading, export.
 # ---------------------------------------------------------------------------
 bpy.ops.object.select_all(action="SELECT")
@@ -633,15 +755,17 @@ bpy.ops.object.convert(target="MESH")
 
 # Spinning pulleys: smooth-shade them and parent each hex nut to its pulley
 for ob, nut in spinning:
-    for o in (ob, nut):
+    children = [nut] if nut else fly_bolts + [fly_mark]
+    for o in [ob] + children:
         o.data.shade_smooth()
         o.data.set_sharp_from_angle(angle=math.radians(32))
-    m = nut.matrix_world.copy()
-    nut.parent = ob
-    nut.matrix_world = m
+    for c in children:
+        m = c.matrix_world.copy()
+        c.parent = ob
+        c.matrix_world = m
 
 for name, mat in MATS.items():
-    objs = [o for o in scene.objects if o.type == "MESH" and o.data.materials and o.data.materials[0] == mat and not o.name.startswith("pulley_")]
+    objs = [o for o in scene.objects if o.type == "MESH" and o.data.materials and o.data.materials[0] == mat and not o.name.startswith("pulley_") and o.parent is None]
     if not objs:
         continue
     bpy.ops.object.select_all(action="DESELECT")
@@ -692,6 +816,8 @@ if PREVIEW:
     shading.show_shadows = True
     scene.render.resolution_x = 1280
     scene.render.resolution_y = 860
-    scene.render.filepath = PREVIEW
-    bpy.ops.render.render(write_still=True)
-    print("PREVIEW", PREVIEW)
+    for tag, pos in (("", (9.5, 6.5, 12.5)), ("-rear", (-9.0, 6.0, -12.5))):
+        cam.location = TO_BLENDER @ Vector(pos)
+        scene.render.filepath = PREVIEW.replace(".png", f"{tag}.png")
+        bpy.ops.render.render(write_still=True)
+        print("PREVIEW", scene.render.filepath)
