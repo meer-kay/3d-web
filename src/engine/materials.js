@@ -6,7 +6,6 @@ export const darkSteel = new THREE.MeshStandardMaterial({ color: '#6b7178', meta
 export const forged = new THREE.MeshStandardMaterial({ color: '#8d939b', metalness: 0.9, roughness: 0.4 })
 export const brass = new THREE.MeshStandardMaterial({ color: '#c9a24a', metalness: 1, roughness: 0.3 })
 export const ceramic = new THREE.MeshStandardMaterial({ color: '#eeeeea', metalness: 0, roughness: 0.35 })
-export const rubber = new THREE.MeshStandardMaterial({ color: '#1c1e21', metalness: 0, roughness: 0.8 })
 export const springSteel = new THREE.MeshStandardMaterial({ color: '#9aa7b5', metalness: 0.8, roughness: 0.3 })
 export const timingRed = new THREE.MeshStandardMaterial({ color: '#ff4a2a', emissive: '#ff4a2a', emissiveIntensity: 0.6 })
 
