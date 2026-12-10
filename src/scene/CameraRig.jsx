@@ -19,6 +19,10 @@ const wantTarget = new THREE.Vector3()
 const wantPos = new THREE.Vector3()
 const right = new THREE.Vector3()
 const UP = new THREE.Vector3(0, 1, 0)
+// Radius of a circle round the engine (on its stand) that must fit the screen
+// width on portrait screens, assembled and taken apart.
+const FIT_RADIUS = 5.4
+const FIT_RADIUS_APART = 7.6
 
 // Scroll position → camera move, casing reveal, and (in the stroke sections) crank angle.
 export default function CameraRig() {
@@ -48,12 +52,22 @@ export default function CameraRig() {
     const el = lerp(a.el, b.el, f)
     const aspect = size.width / size.height
     const shift = lerp(a.shift, b.shift, f) * THREE.MathUtils.clamp((aspect - 0.9) / 0.6, 0, 1)
-    // Portrait screens (phones): back off so the whole engine fits the narrow
-    // width, and frame it in the top part of the screen above the text.
-    const portrait = THREE.MathUtils.clamp((1.1 - aspect) / 0.6, 0, 1)
+    // Portrait screens (phones, tablets held upright): the desktop shots zoom
+    // in on one side of the engine, which pushes the rest off a narrow screen.
+    // Centre on the engine and back off until its whole width fits.
+    const portrait = THREE.MathUtils.clamp((1.1 - aspect) / 0.2, 0, 1)
+    const halfFovX = Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * aspect)
+    const phoneFit = lerp(a.phoneFit ?? 1, b.phoneFit ?? 1, f)
+    const fitDist = (lerp(FIT_RADIUS, FIT_RADIUS_APART, apart) * phoneFit) / Math.sin(halfFovX)
+    const camDist = lerp(dist, Math.max(dist, fitDist), portrait)
+    wantTarget.x *= 1 - portrait
+    wantTarget.z *= 1 - portrait
 
-    const offset = v([Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)]).multiplyScalar(dist * (1 + 1.1 * portrait))
-    wantTarget.y -= portrait * lerp(a.phoneY ?? 2.2, b.phoneY ?? 2.2, f)
+    const offset = v([Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)]).multiplyScalar(camDist)
+    // ...and lift it into the top of the screen, clear of the text below (phoneY:
+    // fraction of half the screen height).
+    const phoneY = lerp(a.phoneY ?? 0.2, b.phoneY ?? 0.2, f)
+    wantTarget.y -= portrait * phoneY * camDist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
     // Look at a point to the left of the engine so the engine sits right of centre.
     right.crossVectors(UP, offset).normalize()
     wantTarget.addScaledVector(right, -shift)
