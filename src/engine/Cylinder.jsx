@@ -10,6 +10,7 @@ import SparkPlug from './SparkPlug'
 import Combustion from './effects/Combustion'
 import FlowParticles from './effects/FlowParticles'
 import { glass, intakeTint, exhaustTint } from './materials'
+import Exploded, { HideWhenApart } from './Exploded'
 
 const intakeMetal = new THREE.MeshStandardMaterial({ color: '#9cc8f5', metalness: 1, roughness: 0.28 })
 const exhaustMetal = new THREE.MeshStandardMaterial({ color: '#d9a58a', metalness: 1, roughness: 0.32 })
@@ -29,17 +30,22 @@ export default function Cylinder({ cyl }) {
       <group position={[0, -CRANK_Y, 0]}>
         <ConnectingRod cyl={cyl} />
         <Piston cyl={cyl} />
-        <Valve cyl={cyl} x={-VALVE_X} tilt={VALVE_TILT} peak={INTAKE_PEAK} metal={intakeMetal} />
-        <Valve cyl={cyl} x={VALVE_X} tilt={-VALVE_TILT} peak={EXHAUST_PEAK} metal={exhaustMetal} />
-        <SparkPlug />
-        <Combustion cyl={cyl} />
-        <FlowParticles cyl={cyl} curve={intakeCurve} peak={INTAKE_PEAK} color="#7cc4ff" />
-        <FlowParticles cyl={cyl} curve={exhaustCurve} peak={EXHAUST_PEAK} color="#8a8f96" count={30} size={0.045} hideWhenClosed />
-
-        {/* x-ray layer: glass liner + tinted ports */}
+        <HideWhenApart>
+          <Combustion cyl={cyl} />
+        </HideWhenApart>
         <mesh geometry={linerGeometry} position={[0, (DECK_Y + CRANK_TOP) / 2, 0]} material={glass} />
-        <mesh geometry={portGeometry.intake} material={intakeTint} />
-        <mesh geometry={portGeometry.exhaust} material={exhaustTint} />
+
+        {/* the valvetrain lives in the cylinder head, so it lifts off with it */}
+        <Exploded layer="heads" bank={cyl.bank.key} frame>
+          <Valve cyl={cyl} x={-VALVE_X} tilt={VALVE_TILT} peak={INTAKE_PEAK} metal={intakeMetal} />
+          <Valve cyl={cyl} x={VALVE_X} tilt={-VALVE_TILT} peak={EXHAUST_PEAK} metal={exhaustMetal} />
+          <SparkPlug />
+          <FlowParticles cyl={cyl} curve={intakeCurve} peak={INTAKE_PEAK} color="#7cc4ff" />
+          <FlowParticles cyl={cyl} curve={exhaustCurve} peak={EXHAUST_PEAK} color="#8a8f96" count={30} size={0.045} hideWhenClosed />
+          {/* x-ray: tinted ports */}
+          <mesh geometry={portGeometry.intake} material={intakeTint} />
+          <mesh geometry={portGeometry.exhaust} material={exhaustTint} />
+        </Exploded>
       </group>
     </group>
   )

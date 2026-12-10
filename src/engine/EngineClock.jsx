@@ -20,6 +20,10 @@ export default function EngineClock() {
       d = rpm * 6 * dt // rpm → degrees/second
     }
     engineState.delta = d
+
+    // Exploded view eases apart / back together
+    engineState.explode += (engineState.explodeTarget - engineState.explode) * (1 - Math.exp(-dt * 2.2))
+    if (Math.abs(engineState.explodeTarget - engineState.explode) < 1e-4) engineState.explode = engineState.explodeTarget
     engineState.angle = mod(engineState.angle + d, 720)
 
     const s = strokeIndex(cylCycle(engineState.angle, CYL1)) // the story follows cylinder 1

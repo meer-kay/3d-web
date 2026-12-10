@@ -7,11 +7,21 @@ import CombustionLight from './effects/CombustionLight'
 import { CYLINDERS } from './layout'
 import Details from './Details'
 import ExteriorModel from './ExteriorModel'
+import PartLabels from './PartLabels'
+import { useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
+import { engineState } from '../store'
+import { EXPLODE_LIFT } from './explode'
+import { HideWhenApart } from './Exploded'
 
 // The whole V8, in engine units with the crank axis at y = 1.2.
 export default function Engine() {
+  const lift = useRef()
+  useFrame(() => {
+    lift.current.position.y = engineState.explode * EXPLODE_LIFT
+  })
   return (
-    <group>
+    <group ref={lift}>
       <group>
         {/* must stay first: advances the crank angle before the parts read it */}
         <EngineClock />
@@ -21,12 +31,15 @@ export default function Engine() {
           <Cylinder key={cyl.num} cyl={cyl} />
         ))}
         <Timing />
-        <CombustionLight />
+        <HideWhenApart>
+          <CombustionLight />
+        </HideWhenApart>
 
         {/* solid outside (cut by the mouse) and the x-ray glass underneath it */}
         <ExteriorModel />
         <Details />
         <Xray />
+        <PartLabels />
       </group>
     </group>
   )

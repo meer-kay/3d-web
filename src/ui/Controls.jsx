@@ -46,7 +46,7 @@ function FiringOrder() {
 }
 
 export default function Controls() {
-  const { playing, rpm, stroke, xray, togglePlaying, setRpm, toggleXray } = useEngineStore()
+  const { playing, rpm, stroke, xray, exploded, togglePlaying, setRpm, toggleXray, toggleExploded } = useEngineStore()
   const current = STROKES[stroke]
 
   // Jump to the start of the next stroke and pause, for studying one stroke at a time.
@@ -77,6 +77,9 @@ export default function Controls() {
         </button>
         <button className={`hud__btn hud__btn--ghost ${xray ? 'is-on' : ''}`} onClick={toggleXray} aria-pressed={xray}>
           X-ray {xray ? 'on' : 'off'}
+        </button>
+        <button className={`hud__btn hud__btn--ghost ${exploded ? 'is-on' : ''}`} onClick={toggleExploded} aria-pressed={exploded}>
+          {exploded ? 'Put together' : 'Take apart'}
         </button>
         <label className="hud__speed">
           <span>Speed</span>

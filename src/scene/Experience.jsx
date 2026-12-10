@@ -1,3 +1,5 @@
+import { cutawayUniforms } from '../engine/cutaway'
+import { engineState } from '../store'
 import { Suspense } from 'react'
 import { Canvas } from '@react-three/fiber'
 import Lights from './Lights'
@@ -16,8 +18,8 @@ export default function Experience() {
         dpr={[1, 2]}
         camera={{ position: [9, 5, 14], fov: 35, near: 0.1, far: 150 }}
         gl={{ antialias: false, powerPreference: 'high-performance' }}
-        onCreated={({ scene }) => {
-          if (import.meta.env.DEV) window.__scene = scene // handy for debugging in the console
+        onCreated={({ scene, camera, raycaster }) => {
+          if (import.meta.env.DEV) Object.assign(window, { __scene: scene, __camera: camera, __raycaster: raycaster, __cutaway: cutawayUniforms, __engine: engineState }) // handy for debugging in the console
         }}
       >
         <color attach="background" args={['#0c0e11']} />

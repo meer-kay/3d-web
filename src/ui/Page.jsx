@@ -116,13 +116,30 @@ function Stroke({ stroke, i }) {
   )
 }
 
+function Apart() {
+  return (
+    <section className="apart" id="apart" data-shot>
+      <div className="apart__text" data-reveal>
+        <p className="eyebrow">Take it apart</p>
+        <h2>About 200 parts, one job.</h2>
+        <p>
+          Lift off the intake and the valve covers, pull the heads and the oil pan, and you can see
+          how a V8 is built in layers around the block. Every part on the outside exists to feed,
+          cool, spark or drive the eight pistons inside.
+        </p>
+        <p className="muted">Drag to spin it round.</p>
+      </div>
+    </section>
+  )
+}
+
 function Explore() {
   return (
     <section className="explore" id="explore" data-shot>
       <header className="explore__head" data-reveal>
         <p className="eyebrow">Your turn</p>
         <h2>Take it for a spin</h2>
-        <p className="muted">Drag to spin it. Hover to cut through the casing, or switch on X-ray.</p>
+        <p className="muted">Drag to spin it. Hover to cut through the casing, switch on X-ray, or take it apart.</p>
       </header>
       <Controls />
     </section>
@@ -141,6 +158,7 @@ export default function Page() {
         {STROKES.map((s, i) => (
           <Stroke key={s.name} stroke={s} i={i} />
         ))}
+        <Apart />
         <Explore />
         <footer className="footer">
           <span>Piston/01. An interactive engine explainer.</span>

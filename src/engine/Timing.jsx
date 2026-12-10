@@ -7,6 +7,7 @@ import { CRANK_Y, deg2rad } from './kinematics'
 import { CAM_X, CAM_Y, CAM_PULLEY_R, CRANK_PULLEY_R, beltPath } from './belt'
 import { BANKS, frameProps, CHAIN_SPROCKETS, CHAIN_Z, FRONT_Z } from './layout'
 import { steel, darkSteel, timingRed } from './materials'
+import Exploded from './Exploded'
 
 const HALF_PI = Math.PI / 2
 const SHAFT_FRONT = FRONT_Z - 0.35
@@ -23,6 +24,7 @@ function BankCams({ bank }) {
 
   return (
     <group {...frameProps(bank, bank.z)}>
+      <Exploded layer="heads" bank={bank.key} frame>
       <group position={[0, -CRANK_Y, 0]}>
         {[-CAM_X, CAM_X].map((x, i) => (
           <group key={x} position={[x, CAM_Y, 0]}>
@@ -45,6 +47,7 @@ function BankCams({ bank }) {
           </group>
         ))}
       </group>
+      </Exploded>
     </group>
   )
 }
@@ -60,12 +63,14 @@ function Chain() {
     }
   }, [])
 
+  const group = useRef()
   useFrame(() => {
     links.current.material.dashOffset += deg2rad(engineState.delta) * CRANK_PULLEY_R
+    group.current.visible = engineState.explode < 0.02 // taken off in the exploded view
   })
 
   return (
-    <group>
+    <group ref={group}>
       <mesh geometry={tube} material={chainMaterial} scale={[1, 1, 2.2]} position={[0, 0, CHAIN_Z]} />
       <Line ref={links} points={linkPoints} color="#c9ccd1" lineWidth={2} dashed dashSize={0.05} gapSize={0.05} />
     </group>

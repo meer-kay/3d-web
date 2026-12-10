@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import { CRANK_Y, DECK_Y } from './kinematics'
 import { BANKS, frameProps, SLICE_Z, FRONT_Z } from './layout'
 import { castMetal, polishedAlu, blackPlastic, rubberHose, anodized, chrome } from './cutaway'
+import Exploded from './Exploded'
 
 const HALF_PI = Math.PI / 2
 const v = (x, y, z) => new THREE.Vector3(x, y, z)
@@ -14,6 +15,7 @@ const tube = (pts, r, seg = 40) => new THREE.TubeGeometry(new THREE.CatmullRomCu
 function FuelRail({ bank }) {
   return (
     <group {...frameProps(bank, bank.z)}>
+      <Exploded layer="intake" bank={bank.key} frame>
       <group position={[0, -CRANK_Y, 0]}>
         <mesh position={[-1.15, DECK_Y + 0.5, -0.15]} rotation-x={HALF_PI} material={polishedAlu} castShadow>
           <cylinderGeometry args={[0.07, 0.07, 4.7, 16]} />
@@ -33,6 +35,7 @@ function FuelRail({ bank }) {
           <cylinderGeometry args={[0.08, 0.08, 0.12, 12]} />
         </mesh>
       </group>
+      </Exploded>
     </group>
   )
 }
@@ -57,9 +60,13 @@ export default function Details() {
       <FuelRail bank={BANKS.left} />
 
       {/* thermostat housing + hoses */}
-      <RoundedBox args={[0.4, 0.3, 0.35]} radius={0.06} smoothness={2} position={[0, 3.75, 2.25]} material={polishedAlu} castShadow />
-      <mesh geometry={geo.hose} material={rubberHose} castShadow />
-      <mesh geometry={geo.lowerHose} material={rubberHose} castShadow />
+      <Exploded layer="intake">
+        <RoundedBox args={[0.4, 0.3, 0.35]} radius={0.06} smoothness={2} position={[0, 3.75, 2.25]} material={polishedAlu} castShadow />
+        <mesh geometry={geo.hose} material={rubberHose} castShadow />
+      </Exploded>
+      <Exploded layer="front">
+        <mesh geometry={geo.lowerHose} material={rubberHose} castShadow />
+      </Exploded>
 
       {/* dipstick with its yellow pull ring */}
       <mesh geometry={geo.dipstick} material={chrome} />

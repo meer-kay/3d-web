@@ -20,7 +20,7 @@ export const rig = {
 // Smoothed pointer, updated by <PointerMask /> every frame.
 export const easedPointer = new THREE.Vector2(0.5, 0.5)
 
-const isUI = (el) => el instanceof Element && el.closest('a, button, input, label, .hud')
+const isUI = (el) => el instanceof Element && el.closest('a, button, input, label, .hud, .part-label')
 
 if (typeof window !== 'undefined') {
   let lastX = 0

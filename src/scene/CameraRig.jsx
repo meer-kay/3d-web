@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import { engineState, useEngineStore } from '../store'
 import { cutawayUniforms } from '../engine/cutaway'
 import { crankForCyl1 } from '../engine/layout'
+import { EXPLODE_LIFT } from '../engine/explode'
 import { readScroll } from './scroll'
 import { rig } from './pointer'
 import { SHOTS, FIRST_STROKE_SHOT } from './shots'
@@ -35,7 +36,14 @@ export default function CameraRig() {
     tgtA.fromArray(a.target)
     tgtB.fromArray(b.target)
     wantTarget.lerpVectors(tgtA, tgtB, f)
-    const dist = lerp(a.dist, b.dist, f)
+    // Exploded view: scroll shot or the explore toggle. Pull back and look a little higher while apart.
+    const { exploded } = useEngineStore.getState()
+    const shotExplode = lerp(a.explode ?? 0, b.explode ?? 0, f)
+    engineState.explodeTarget = Math.max(shotExplode, exploded ? 1 : 0)
+    engineState.labels = shotExplode // labels belong to the scroll section, not the explore toggle
+    const apart = engineState.explode
+    wantTarget.y += apart * EXPLODE_LIFT * 0.6
+    const dist = lerp(a.dist, b.dist, f) * (1 + 0.5 * apart * (1 - Math.max(a.explode ?? 0, b.explode ?? 0)))
     const az = lerp(a.az, b.az, f)
     const el = lerp(a.el, b.el, f)
     const aspect = size.width / size.height
@@ -63,8 +71,10 @@ export default function CameraRig() {
     const want = Math.max(lerp(a.reveal, b.reveal, smooth(0.35, 1, frac)), xray || peek ? 1 : 0)
     reveal.current += (want - reveal.current) * (1 - Math.exp(-dt * 2.5))
     cutawayUniforms.uReveal.value = reveal.current < 0.002 ? 0 : reveal.current
-    // The mouse cut fades out as soon as you start scrolling away from a section.
-    rig.mouse = lerp(a.mouse, b.mouse, smooth(0.04, 0.3, frac)) * (1 - reveal.current)
+    // The mouse cut fades out as soon as you start scrolling away from a section,
+    // and only fades in once the next section's shot takes over.
+    const mouseF = b.mouse > a.mouse ? f : smooth(0.04, 0.3, frac)
+    rig.mouse = lerp(a.mouse, b.mouse, mouseF) * (1 - reveal.current)
 
     // Stroke sections: the scrollbar *is* the crankshaft.
     const strokeShot = index - FIRST_STROKE_SHOT

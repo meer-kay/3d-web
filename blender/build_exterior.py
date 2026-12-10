@@ -118,6 +118,20 @@ def bank_matrix(bank):
     )
 
 
+# Every object is tagged with the layer it belongs to in the exploded view
+# (and which bank it sits on); the website moves each layer apart.
+CUR = {"layer": "block", "bank": ""}
+
+
+def layer(name, bank=""):
+    CUR["layer"], CUR["bank"] = name, bank
+
+
+def tag(ob):
+    ob["layer"], ob["bank"] = CUR["layer"], CUR["bank"]
+    return ob
+
+
 def finish(name, bm, mat, M=None, bevel=0.0, segments=3, angle=35):
     if M is not None:
         bm.transform(M)
@@ -130,6 +144,7 @@ def finish(name, bm, mat, M=None, bevel=0.0, segments=3, angle=35):
     ob = bpy.data.objects.new(name, me)
     ob.matrix_world = TO_BLENDER
     scene.collection.objects.link(ob)
+    tag(ob)
     me.materials.append(MATS[mat])
     if bevel > 0:
         mod = ob.modifiers.new("bevel", "BEVEL")
@@ -237,17 +252,20 @@ cover_profile = rounded(
 
 for bank in BANKS:
     M = bank_matrix(bank)
+    layer("heads", bank)
     # Head casting with a slight taper and rounded edges
     head = rounded([(-1.0, DECK_Y), (1.0, DECK_Y), (0.96, HEAD_TOP), (-0.96, HEAD_TOP)], 0.06, 3)
     prism("head", head, HEAD_LEN[0], HEAD_LEN[1], "cast_alu", M=M, bevel=0.03)
-    # Head gasket line
-    box("gasket", (2.02, 0.03, HEAD_LEN[1] - HEAD_LEN[0] + 0.02), (0, DECK_Y + 0.015, sum(HEAD_LEN) / 2), "black", M=M, bevel=0.0)
+    # Head gasket: pokes out just below the head so its face never sits on the
+    # same plane as the head's (that flickers once the head lifts off)
+    box("gasket", (2.02, 0.03, HEAD_LEN[1] - HEAD_LEN[0] + 0.02), (0, DECK_Y - 0.01, sum(HEAD_LEN) / 2), "black", M=M, bevel=0.0)
     # Exhaust-side ribs between the ports, intake-side flange
     for z in [2.5, 1.25, 0.0, -1.25, -2.5]:
         box("head_rib", (0.08, 0.5, 0.12), (1.0, DECK_Y + 0.3, z), "cast_alu", M=M, bevel=0.02)
     box("intake_flange", (0.08, 0.36, HEAD_LEN[1] - HEAD_LEN[0] - 0.2), (-1.0, DECK_Y + 0.32, sum(HEAD_LEN) / 2), "machined", M=M, bevel=0.015)
 
     # Valve cover: flange + sculpted body
+    layer("covers", bank)
     box("cover_flange", (1.98, 0.07, HEAD_LEN[1] - HEAD_LEN[0] - 0.04), (0, HEAD_TOP + 0.035, sum(HEAD_LEN) / 2), "paint", M=M, bevel=0.02)
     prism("cover", cover_profile, HEAD_LEN[0] + 0.12, HEAD_LEN[1] - 0.12, "paint", M=M, bevel=0.14, segments=6)
     for x in (-0.88, 0.88):
@@ -266,11 +284,13 @@ for bank in BANKS:
     cylinder("harness", 0.045, 4.3, "black", axis="z", at=(0.4, HEAD_TOP + 0.98, -0.25), M=M, segments=12)
 
 # Oil filler cap on the left cover only
+layer("covers", "left")
 cylinder("oil_cap", 0.17, 0.12, "black", axis="y", at=(-0.42, HEAD_TOP + 0.9, 1.9), M=bank_matrix("left"), segments=12, bevel=0.02)
 
 # ---------------------------------------------------------------------------
 # Oil pan
 # ---------------------------------------------------------------------------
+layer("pan")
 pan = rounded([(-1.24, PAN_RAIL), (-1.24, 0.42), (-1.06, 0.1), (1.06, 0.1), (1.24, 0.42), (1.24, PAN_RAIL)], [0, 0.12, 0.14, 0.14, 0.12, 0], 4)
 prism("pan", pan, BLOCK_BACK + 0.15, BLOCK_FRONT - 0.15, "cast_alu", bevel=0.12, segments=5)
 box("pan_rail", (2.84, 0.07, BLOCK_FRONT - BLOCK_BACK - 0.06), (0, PAN_RAIL + 0.01, (BLOCK_FRONT + BLOCK_BACK) / 2), "cast_alu", bevel=0.02)
@@ -283,6 +303,7 @@ for x in (-0.55, 0.0, 0.55):
 # ---------------------------------------------------------------------------
 # Front timing cover: wraps the crank snout and the water pump
 # ---------------------------------------------------------------------------
+layer("front")
 cover = []
 for i in range(48):
     a = i / 48 * math.tau
@@ -359,7 +380,7 @@ def sweep(name, pts, r, mat, M=None, caps=True, radii=None):
     ob = bpy.data.objects.new(name, cu)
     ob.matrix_world = TO_BLENDER
     scene.collection.objects.link(ob)
-    return ob
+    return tag(ob)
 
 
 def lathe_bm(profile, segments=48):
@@ -395,6 +416,7 @@ def lathe(name, profile, mat, at, segments=48, bevel=0.0):
 # engine cover on top, eight runners sweeping out to the heads, a throttle
 # body at the front.
 # ---------------------------------------------------------------------------
+layer("intake")
 PLENUM_Z = (-2.25, 2.0)
 plenum = rounded([(-0.95, 3.55), (0.95, 3.55), (1.02, 4.2), (0.7, 4.62), (-0.7, 4.62), (-1.02, 4.2)], [0.2, 0.2, 0.3, 0.35, 0.35, 0.3], 6)
 prism("plenum", plenum, PLENUM_Z[0], PLENUM_Z[1], "composite", bevel=0.12, segments=5)
@@ -476,6 +498,7 @@ exhaust_points = [
 LOG_Z = (-2.5, 2.3)
 for bank in BANKS:
     M = bank_matrix(bank)
+    layer("exhaust", bank)
     for z in SLICE_Z:
         curve = [p + Vector((0, 0, z)) for p in catmull_rom(exhaust_points, 60)]
         stub = [p for p in curve if p.x > 0.98]
@@ -506,6 +529,7 @@ for bank in BANKS:
 # ---------------------------------------------------------------------------
 # (name, x, y, radius, wrap): wrap +1 = ribbed side, -1 = belt's back side.
 # Listed counter-clockwise round the belt loop.
+layer("front")
 PULLEYS = [
     ("crank", 0.0, CRANK_Y, 0.55, 1),
     ("ac", 2.0, 1.2, 0.3, 1),
@@ -628,6 +652,7 @@ for x, y, w, h in ((1.75, 2.9, 0.9, 0.9), (-1.7, 2.85, 0.8, 0.8), (2.0, 1.2, 0.8
 # Rear: cast timing-chain cover, rear main seal, flywheel with ring gear,
 # starter motor. (The chain and cam sprockets are drawn by Timing.jsx.)
 # ---------------------------------------------------------------------------
+layer("rear")
 CHAIN_Z = -2.75
 CAM_X = VALVE_X + 1.2 * math.sin(math.radians(15))
 CAM_Y = DECK_Y + 1.2 * math.cos(math.radians(15))
@@ -649,7 +674,7 @@ def hull_outline(extra):
 outline = hull_outline(0.2)
 prism("chain_cover", outline, COVER_Z[0], COVER_Z[1], "cast_alu", bevel=0.07, segments=4)
 # Gasket flange lip round the edge
-prism("chain_cover_lip", hull_outline(0.26), COVER_Z[1] - 0.08, COVER_Z[1], "cast_alu", bevel=0.02)
+prism("chain_cover_lip", hull_outline(0.26), COVER_Z[1] - 0.08, COVER_Z[1] - 0.012, "cast_alu", bevel=0.02)  # set back: no shared face with the cover
 # Bolts every ~0.45 round the cover
 bolt_loop = hull_outline(0.12)
 acc = 0.0
@@ -703,6 +728,7 @@ def circle(r, n, cx=0.0, cy=0.0, reverse=False):
 
 # Flywheel, built round its own centre so the website can spin it
 FLY_Z = CHAIN_Z - 0.75
+layer("flywheel")
 fly = bmesh.new()
 parts = []
 # flexplate with six lightening holes
@@ -737,6 +763,7 @@ fly_mark = box("fly_mark", (0.05, 0.16, 0.02), (0, CRANK_Y + 0.88, FLY_Z - 0.05)
 spinning.append((fly_ob, None))
 
 # Starter motor beside the oil pan, nose reaching back to the ring gear
+layer("block")
 SX, SY = -1.7, 0.75
 lathe("starter", [(0, -2.25), (0.22, -2.25), (0.27, -2.32), (0.27, -3.05), (0.22, -3.12), (0, -3.12)], "black", (SX, SY, 0), segments=40)
 lathe("starter_nose", [(0, -3.1), (0.24, -3.1), (0.2, -3.5), (0, -3.5)], "cast_alu", (SX, SY, 0), segments=32)
@@ -764,10 +791,11 @@ for ob, nut in spinning:
         c.parent = ob
         c.matrix_world = m
 
-for name, mat in MATS.items():
-    objs = [o for o in scene.objects if o.type == "MESH" and o.data.materials and o.data.materials[0] == mat and not o.name.startswith("pulley_") and o.parent is None]
-    if not objs:
-        continue
+groups = {}
+for o in list(scene.objects):
+    if o.type == "MESH" and o.data.materials and not o.name.startswith("pulley_") and o.parent is None:
+        groups.setdefault((o.get("layer", "block"), o.get("bank", ""), o.data.materials[0].name), []).append(o)
+for (lay, bank, mat), objs in groups.items():
     bpy.ops.object.select_all(action="DESELECT")
     for o in objs:
         o.select_set(True)
@@ -775,10 +803,122 @@ for name, mat in MATS.items():
     if len(objs) > 1:
         bpy.ops.object.join()
     ob = bpy.context.view_layer.objects.active
-    ob.name = f"ext_{name}"
-    ob.data.name = f"ext_{name}"
+    name = "_".join(x for x in ("ext", lay, bank, mat) if x)
+    ob.name = name
+    ob.data.name = name
+    ob["layer"], ob["bank"] = lay, bank
     ob.data.shade_smooth()
     ob.data.set_sharp_from_angle(angle=math.radians(32))
+
+# ---------------------------------------------------------------------------
+# Weathering, baked into vertex colours: ambient occlusion (soft shadow in
+# every crevice) from Cycles, then dust settling low down and in blotches.
+# Meshes are split finer first so the shading has vertices to live on.
+# ---------------------------------------------------------------------------
+MAX_EDGE = 0.3
+meshes = [o for o in scene.objects if o.type == "MESH"]
+for ob in meshes:
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    for _ in range(6):
+        long_edges = [e for e in bm.edges if e.calc_length() > MAX_EDGE]
+        if not long_edges:
+            break
+        bmesh.ops.subdivide_edges(bm, edges=long_edges, cuts=1, use_grid_fill=True)
+        bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    # Splitting leaves some faces doubled up; doubled faces shadow each other
+    # in the bake (blotchy dark patches), so weld and drop the copies.
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-5)
+    seen = set()
+    dupes = []
+    for f in bm.faces:
+        key = tuple(round(c, 5) for c in f.calc_center_median())
+        if key in seen:
+            dupes.append(f)
+        else:
+            seen.add(key)
+    bmesh.ops.delete(bm, geom=dupes, context="FACES")
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.to_mesh(ob.data)
+    bm.free()
+    ob.data.shade_smooth()
+    ob.data.set_sharp_from_angle(angle=math.radians(32))
+    ob.data.color_attributes.new("ao", "BYTE_COLOR", "POINT")
+    ob.data.color_attributes.active_color_name = "ao"
+
+world = bpy.data.worlds.new("world")
+world.light_settings.distance = 0.7
+scene.world = world
+scene.render.engine = "CYCLES"
+scene.cycles.device = "CPU"
+scene.cycles.samples = 128
+# Bake with the engine taken apart (same directions as src/engine/explode.js,
+# but further), so faces that are hidden when assembled don't come out black
+# and blotchy in the exploded view. Contact shadows between assembled parts
+# come from the website's screen-space AO instead.
+EXPLODE = {
+    "intake": ("world", (0, 3.6, 0)),
+    "covers": ("frame", (0, 3.2)),
+    "heads": ("frame", (0, 1.6)),
+    "exhaust": ("frame", (1.9, 1.6)),
+    "pan": ("world", (0, -1.7, 0)),
+    "front": ("world", (0, 0, 2.6)),
+    "rear": ("world", (0, 0, -2.0)),
+    "flywheel": ("world", (0, 0, -3.6)),
+}
+
+
+def explode_offset(lay, bank):
+    space, v = EXPLODE.get(lay, ("world", (0, 0, 0)))
+    if space == "world":
+        return Vector(v)
+    rot = bank_matrix(bank or "right").to_3x3()
+    return rot @ Vector((v[0], v[1], 0))
+
+
+moved = []
+for ob in scene.objects:
+    if ob.parent is None and ob.type == "MESH" and ob.get("layer"):
+        off = TO_BLENDER.to_3x3() @ (explode_offset(ob["layer"], ob.get("bank", "")) * 1.6)
+        moved.append((ob, ob.matrix_world.copy()))
+        ob.matrix_world = Matrix.Translation(off) @ ob.matrix_world
+bpy.context.view_layer.update()
+
+scene.cycles.samples = 256
+bpy.ops.object.select_all(action="DESELECT")
+for ob in meshes:
+    ob.select_set(True)
+bpy.context.view_layer.objects.active = meshes[0]
+bpy.ops.object.bake(type="AO", target="VERTEX_COLORS")
+
+for ob, m in moved:
+    ob.matrix_world = m
+bpy.context.view_layer.update()
+
+from mathutils import noise  # noqa: E402
+
+DUST = Vector((0.62, 0.56, 0.5))
+for ob in meshes:
+    attr = ob.data.color_attributes["ao"]
+    mw = ob.matrix_world
+    # Smooth out sampling noise: average each vertex with its neighbours a few times
+    ao_vals = [c.color[0] for c in attr.data]
+    nbrs = [[] for _ in ob.data.vertices]
+    for e in ob.data.edges:
+        a, b = e.vertices
+        nbrs[a].append(b)
+        nbrs[b].append(a)
+    for _ in range(5):
+        ao_vals = [(ao_vals[i] * 2 + sum(ao_vals[j] for j in nb)) / (2 + len(nb)) if nb else ao_vals[i] for i, nb in enumerate(nbrs)]
+    for v, c, ao in zip(ob.data.vertices, attr.data, ao_vals):
+        w = TO_BLENDER.inverted() @ (mw @ v.co)  # back to engine (three.js) coordinates
+        dirt = 0.5 + 0.5 * noise.noise(w * 1.3)
+        low = max(0.0, min(1.0, (2.0 - w.y) / 2.5))  # grime collects low down
+        k = 0.42 + 0.58 * ao ** 1.4  # crevice darkening
+        grime = 0.18 * dirt + 0.22 * low * dirt
+        col = Vector((k, k, k)).lerp(DUST * k, grime * 2.2)
+        c.color = (col.x, col.y, col.z, 1.0)
 
 bpy.ops.export_scene.gltf(
     filepath=OUT,
@@ -788,6 +928,13 @@ bpy.ops.export_scene.gltf(
     export_normals=True,
     export_materials="EXPORT",
     export_extras=True,
+    export_vertex_color="ACTIVE",
+    # Draco compression: the website decodes it with three's bundled decoder (public/draco)
+    export_draco_mesh_compression_enable=True,
+    export_draco_mesh_compression_level=7,
+    export_draco_position_quantization=14,
+    export_draco_normal_quantization=14,
+    export_draco_color_quantization=10,
 )
 print("EXPORTED", OUT, "objects:", len(scene.objects))
 
