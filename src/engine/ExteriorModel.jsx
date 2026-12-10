@@ -30,6 +30,12 @@ export default function ExteriorModel() {
       o.receiveShadow = true
       const m = o.material
       if (!done.has(m)) {
+        // The stand isn't part of the engine: no x-ray cut, no casting texture
+        if (m.name === 'stand') {
+          done.set(m, m.clone())
+          o.material = done.get(m)
+          return
+        }
         const next = cutaway(m.clone())
         next.vertexColors = Boolean(o.geometry.attributes.color)
         if (/cast_/.test(m.name)) {

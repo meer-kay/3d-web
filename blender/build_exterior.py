@@ -80,6 +80,10 @@ material("rubber", (14, 14, 15), 0.0, 0.8)
 material("cast_exhaust", (92, 74, 64), 0.55, 0.78)  # heat-darkened cast-iron manifolds
 material("composite", (40, 42, 46), 0.0, 0.48)  # glass-filled nylon intake manifold
 material("badge", (220, 222, 226), 1.0, 0.12)  # polished "V8" lettering
+material("anodized", (40, 95, 210), 0.8, 0.3)  # blue anodised fittings
+material("yellow", (255, 190, 20), 0.0, 0.4)  # dipstick pull ring
+material("filter", (25, 70, 160), 0.3, 0.35, coat=0.6)  # painted oil filter can
+material("stand", (58, 62, 68), 0.6, 0.42)  # powder-coated steel engine stand
 
 
 # ---------------------------------------------------------------------------
@@ -281,7 +285,6 @@ for bank in BANKS:
             cylinder("coil_bolt", 0.035, 0.05, "machined", axis="y", at=(-0.12, HEAD_TOP + 1.13, zc + dz), M=M, segments=6)
     # Coil mounting rail + harness along the cover
     box("coil_rail", (0.5, 0.05, 4.4), (0.0, HEAD_TOP + 0.88, -0.25), "black", M=M, bevel=0.015)
-    cylinder("harness", 0.045, 4.3, "black", axis="z", at=(0.4, HEAD_TOP + 0.98, -0.25), M=M, segments=12)
 
 # Oil filler cap on the left cover only
 layer("covers", "left")
@@ -771,6 +774,199 @@ box("starter_ear", (0.85, 0.3, 0.14), (SX + 0.45, SY + 0.05, -3.42), "cast_alu",
 lathe("solenoid", [(0, -2.35), (0.12, -2.35), (0.13, -2.4), (0.13, -3.0), (0, -3.0)], "machined", (SX + 0.05, SY + 0.36, 0), segments=24)
 cylinder("starter_post", 0.04, 0.1, "machined", axis="z", at=(SX + 0.05, SY + 0.36, -2.3), segments=6)
 sweep("starter_cable", catmull_rom([(SX + 0.05, SY + 0.36, -2.3), (SX + 0.1, SY + 0.5, -2.0), (SX + 0.35, SY + 0.9, -1.8), (SX + 0.4, SY + 1.4, -1.9)], 20), 0.045, "rubber")
+
+
+# ---------------------------------------------------------------------------
+# Plumbing and wiring: fuel rails and injectors, wiring looms with a plug on
+# every injector and coil, coolant hoses with clamps, breather and vacuum
+# lines, sensors, dipstick and oil filter.
+# ---------------------------------------------------------------------------
+def aim(direction):
+    """Rotation turning +z toward direction."""
+    return Vector((0, 0, 1)).rotation_difference(Vector(direction).normalized()).to_matrix().to_4x4()
+
+
+def lathe_along(name, profile, mat, at, direction, M=None, segments=32):
+    bm = lathe_bm(profile, segments)
+    bm.transform(Matrix.Translation(at) @ aim(direction))
+    return finish(name, bm, mat, M)
+
+
+def clamp(center, direction, r, M=None):
+    """Worm-drive hose clamp: a band with a screw housing."""
+    w = 0.03
+    lathe_along("clamp", [(r, -w), (r + 0.02, -w), (r + 0.02, w), (r, w), (r, -w)], "machined", center, direction, M, 32)
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    bm.transform(Matrix.Translation(center) @ aim(direction) @ Matrix.Translation((r + 0.035, 0, 0)) @ Matrix.Diagonal((0.05, 0.07, 0.08, 1)))
+    finish("clamp_screw", bm, "machined", M, 0.01, 1)
+
+
+def corrugated(name, pts, r, mat, M=None, n=140):
+    """Ribbed plastic wiring conduit."""
+    dense = catmull_rom(pts, n)
+    sweep(name, dense, r, mat, M=M, radii=[1.0 if k % 2 else 1.18 for k in range(len(dense))])
+
+
+def plug(at, size, M=None, direction=(0, 1, 0)):
+    """Electrical connector body with a grey locking tab."""
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    bm.transform(Matrix.Translation(at) @ aim(direction) @ Matrix.Diagonal((*size, 1)))
+    finish("plug", bm, "black", M, 0.015, 2)
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    bm.transform(Matrix.Translation(at) @ aim(direction) @ Matrix.Translation((0, size[1] / 2 + 0.008, 0)) @ Matrix.Diagonal((size[0] * 0.5, 0.016, size[2] * 0.6, 1)))
+    finish("plug_tab", bm, "cast_alu", M, 0.0, 1)
+
+
+# --- Fuel rails, injectors and injector harness (bank frame, ride with the intake)
+INJ_DIR = Vector((math.sin(0.5), math.cos(0.5), 0))  # injector axis, tip pointing into the runner
+for bank in BANKS:
+    M = bank_matrix(bank)
+    layer("intake", bank)
+    RAIL = (-1.15, DECK_Y + 0.52)
+    box("fuel_rail", (0.15, 0.13, 4.75), (RAIL[0], RAIL[1], -0.15), "cast_alu", M=M, bevel=0.035)
+    for z in (1.25, -0.6, -2.1):
+        box("rail_mount", (0.06, 0.22, 0.12), (RAIL[0] + 0.1, RAIL[1] - 0.12, z), "cast_alu", M=M, bevel=0.015)
+        cylinder("rail_bolt", 0.035, 0.05, "machined", axis="y", at=(RAIL[0] + 0.1, RAIL[1] + 0.0, z), M=M, segments=6)
+    lathe_along("rail_cap", [(0, 0), (0.08, 0), (0.08, 0.08), (0.05, 0.1), (0, 0.1)], "anodized", (RAIL[0], RAIL[1], 2.22), (0, 0, 1), M)
+    for z in SLICE_Z:
+        c = Vector((-1.1, DECK_Y + 0.36, z))
+        prof = [(0, -0.16), (0.03, -0.16), (0.045, -0.1), (0.05, -0.02), (0.06, 0.0), (0.06, 0.05), (0.052, 0.06), (0.052, 0.12), (0.06, 0.13), (0.06, 0.16), (0, 0.16)]
+        lathe_along("injector", prof, "black", tuple(c), INJ_DIR, M, 24)
+        lathe_along("inj_oring", [(0.052, -0.005), (0.066, -0.005), (0.066, 0.02), (0.052, 0.02), (0.052, -0.005)], "anodized", tuple(c + INJ_DIR * 0.13), INJ_DIR, M, 24)
+        # plug on the side of the injector, wire up to the loom
+        p = c + INJ_DIR * 0.02 + Vector((-0.09, 0.03, 0))
+        plug(tuple(p), (0.1, 0.07, 0.09), M, direction=(0, 0, 1))
+        sweep("inj_wire", catmull_rom([tuple(p + Vector((-0.04, 0.02, 0))), (-1.3, DECK_Y + 0.55, z), (-1.4, DECK_Y + 0.66, z - 0.1)], 16), 0.018, "rubber", M=M)
+    corrugated("inj_loom", [(-1.4, DECK_Y + 0.66, 2.2), (-1.42, DECK_Y + 0.66, 0.0), (-1.42, DECK_Y + 0.66, -2.3), (-1.2, DECK_Y + 0.9, -2.75)], 0.045, "rubber", M=M)
+    # fuel feed line out the back of the rail
+    sweep("fuel_line", catmull_rom([(RAIL[0], RAIL[1], -2.5), (RAIL[0], RAIL[1] + 0.05, -2.75), (RAIL[0] + 0.2, RAIL[1] + 0.3, -3.1)], 20), 0.035, "machined", M=M)
+    lathe_along("fuel_line_cap", [(0, 0), (0.05, 0), (0.05, 0.06), (0, 0.06)], "anodized", (RAIL[0] + 0.2, RAIL[1] + 0.3, -3.1), (0.4, 0.5, -0.7), M)
+
+    # --- Coil harness: corrugated loom along the valve cover with a branch to each coil plug
+    layer("covers", bank)
+    corrugated("coil_loom", [(0.47, HEAD_TOP + 0.97, 2.25), (0.47, HEAD_TOP + 0.97, 0.0), (0.47, HEAD_TOP + 0.97, -2.3), (0.3, HEAD_TOP + 1.1, -2.75)], 0.05, "rubber", M=M)
+    for z in SLICE_Z:
+        zc = z - 0.3
+        sweep("coil_wire", catmull_rom([(0.47, HEAD_TOP + 0.99, zc + 0.12), (0.4, HEAD_TOP + 1.04, zc + 0.05), (0.36, HEAD_TOP + 1.02, zc)], 10), 0.02, "rubber", M=M)
+
+# Both looms meet at the back and run to the main (ECU) connector
+layer("intake")
+ends = []
+for bank in BANKS:
+    ends.append(bank_matrix(bank) @ Vector((-1.2, DECK_Y + 0.9, -2.75)))
+for e in ends:
+    corrugated("main_loom", [tuple(e), (e.x * 0.5, 5.0, -2.95), (0.0, 5.15, -3.15)], 0.06, "rubber")
+box("ecu_plug", (0.5, 0.22, 0.3), (0.0, 5.15, -3.3), "black", bevel=0.04)
+box("ecu_plug_lock", (0.42, 0.05, 0.1), (0.0, 5.28, -3.3), "cast_alu", bevel=0.01)
+
+# --- Coolant: thermostat housing with temperature sensor, upper hose to the radiator
+TH = Vector((0.0, 3.75, 2.25))
+box("thermostat", (0.42, 0.28, 0.32), tuple(TH), "cast_alu", bevel=0.06)
+for dx in (-0.15, 0.15):
+    cylinder("th_bolt", 0.035, 0.05, "machined", axis="y", at=(dx, 3.9, 2.25), segments=6)
+lathe_along("th_neck", [(0, 0), (0.1, 0), (0.1, 0.2), (0.115, 0.22), (0.1, 0.26), (0, 0.26)], "cast_alu", (0, 3.75, 2.38), (0, 0, 1))
+cylinder("ect_hex", 0.05, 0.05, "machined", axis="y", at=(0.12, 3.92, 2.15), segments=6)
+plug((0.12, 4.0, 2.15), (0.1, 0.08, 0.12))
+sweep("ect_wire", catmull_rom([(0.12, 4.04, 2.1), (0.3, 4.1, 1.8), (0.62, 4.15, 1.6)], 12), 0.018, "rubber")
+upper = catmull_rom([(0, 3.75, 2.5), (0, 3.72, 2.9), (0.18, 3.5, 3.3), (0.3, 3.3, 3.5)], 40)
+sweep("upper_hose", upper, 0.12, "rubber")
+clamp(upper[2], upper[3] - upper[2], 0.12)
+clamp(upper[-3], upper[-1] - upper[-3], 0.12)
+
+# Lower hose from the water pump inlet
+layer("front")
+lower = catmull_rom([(-0.3, 2.72, 2.8), (-0.62, 2.45, 3.2), (-0.75, 2.05, 3.45)], 36)
+sweep("lower_hose", lower, 0.11, "rubber")
+clamp(lower[2], lower[3] - lower[2], 0.11)
+clamp(lower[-3], lower[-1] - lower[-3], 0.11)
+# Crank position sensor on the timing cover
+lathe_along("ckp_sensor", [(0, 0), (0.07, 0), (0.07, 0.12), (0.09, 0.14), (0.09, 0.18), (0, 0.18)], "black", (0.62, 0.95, FRONT_Z + 0.06), (0, 0, 1), None, 20)
+plug((0.62, 1.12, FRONT_Z + 0.2), (0.09, 0.08, 0.1))
+
+# --- PCV breather: right valve cover to the intake tube, clamped both ends
+layer("intake")
+Mr = bank_matrix("right")
+pcv_start = Mr @ Vector((-0.55, HEAD_TOP + 0.86, 1.8))
+lathe_along("pcv_valve", [(0, 0), (0.06, 0), (0.06, 0.1), (0.045, 0.12), (0.045, 0.2), (0, 0.2)], "black", tuple(pcv_start), (0, 1, 0), None, 20)
+pcv = catmull_rom([tuple(pcv_start + Vector((0, 0.2, 0))), tuple(pcv_start + Vector((-0.1, 0.45, 0.4))), (0.55, 4.85, 3.1), (0.42, 4.62, 3.45)], 30)
+sweep("pcv_hose", pcv, 0.055, "rubber")
+clamp(pcv[1], pcv[2] - pcv[1], 0.055)
+clamp(pcv[-2], pcv[-1] - pcv[-2], 0.055)
+
+# --- Vacuum lines and brake-booster hose off the back of the plenum (capped)
+for x0, r, mat in ((0.35, 0.03, "rubber"), (-0.4, 0.07, "rubber")):
+    v = catmull_rom([(x0, 4.25, -2.3), (x0 * 1.3, 4.95, -2.65), (x0 * 1.6, 5.05, -3.15), (x0 * 1.9, 4.85, -3.5)], 30)
+    sweep("vac_line", v, r, mat)
+    lathe_along("vac_cap", [(0, 0), (r + 0.015, 0), (r + 0.015, 0.06), (0, 0.06)], "anodized", tuple(v[-1]), v[-1] - v[-2])
+lathe_along("check_valve", [(0, -0.08), (0.09, -0.05), (0.09, 0.05), (0, 0.08)], "black", tuple(catmull_rom([(-0.4, 4.25, -2.3), (-0.52, 4.95, -2.65), (-0.64, 5.05, -3.15), (-0.76, 4.85, -3.5)], 30)[15]), (0, 0, -1))
+# MAP sensor on the back of the plenum
+box("map_sensor", (0.32, 0.2, 0.12), (0.45, 4.15, -2.32), "black", bevel=0.03)
+plug((0.45, 4.3, -2.38), (0.1, 0.08, 0.1))
+
+# --- Dipstick: tube clipped up the front-left of the block, yellow pull ring
+layer("block")
+dip = catmull_rom([(-1.42, 0.9, 2.3), (-1.7, 1.7, 2.55), (-2.45, 2.5, 2.74), (-2.85, 3.5, 2.78), (-2.95, 4.2, 2.78)], 50)
+sweep("dipstick_tube", dip, 0.03, "machined")
+for k in (14, 30):
+    clamp(dip[k], dip[k + 1] - dip[k], 0.03)
+top = dip[-1] + Vector((0, 0.06, 0))
+ring = [top + Vector((0.1 * math.sin(a), 0.1 + 0.1 * math.cos(a), 0)) for a in (k / 24 * math.tau for k in range(25))]
+sweep("dipstick_ring", ring, 0.024, "yellow")
+lathe_along("dipstick_cap", [(0, 0), (0.05, 0), (0.05, 0.06), (0, 0.06)], "yellow", tuple(dip[-1]), (0, 1, 0))
+
+# --- Oil filter on its mounting boss, plus the oil pressure sender
+FILTER_AT = Vector((1.42, 0.95, 1.6))
+F_DIR = Vector((math.sin(1.22), math.cos(1.22), 0))  # out from the block, slightly up
+lathe_along("filter_boss", [(0, 0), (0.22, 0), (0.22, 0.12), (0, 0.12)], "cast_alu", tuple(FILTER_AT), F_DIR)
+lathe_along("oil_filter", [(0, 0.1), (0.24, 0.1), (0.25, 0.14), (0.25, 0.6), (0.22, 0.66), (0, 0.66)], "filter", tuple(FILTER_AT), F_DIR, None, 40)
+for k in range(28):  # grip flutes on the end of the can
+    a = k / 28 * math.tau
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    bm.transform(Matrix.Translation(FILTER_AT) @ aim(F_DIR) @ Matrix.Translation((0.25 * math.cos(a), 0.25 * math.sin(a), 0.55)) @ Matrix.Rotation(a, 4, "Z") @ Matrix.Diagonal((0.025, 0.03, 0.12, 1)))
+    finish("filter_flute", bm, "filter", None, 0.008, 1)
+lathe_along("ops_hex", [(0, 0), (0.06, 0), (0.06, 0.06), (0.05, 0.08), (0.05, 0.2), (0.07, 0.22), (0.07, 0.3), (0, 0.32)], "machined", (1.36, 1.45, 2.0), (1, 0.25, 0), None, 6)
+plug((1.68, 1.55, 2.0), (0.08, 0.08, 0.1), None, direction=(1, 0.25, 0))
+
+# ---------------------------------------------------------------------------
+# Engine stand: a powder-coated run stand holding the block by its mounts,
+# on four swivel casters. The floor is at FLOOR_Y (src/constants.js).
+# ---------------------------------------------------------------------------
+layer("stand")
+FLOOR_Y = -1.9
+RAIL_Y = FLOOR_Y + 0.42
+RAIL_X = 2.05
+T = 0.16  # tube size
+for sx in (-1, 1):
+    box("stand_rail", (T, T, 6.3), (sx * RAIL_X, RAIL_Y, -0.1), "stand", bevel=0.025)
+    for z in (-0.3, 0.9):  # uprights under each engine mount
+        box("stand_post", (T, 1.0 + 1.45 - 0.05, T), (sx * RAIL_X, (RAIL_Y + 0.95) / 2, z), "stand", bevel=0.025)
+        # gusset where the post meets the rail
+        prism("stand_gusset", [(0, 0), (0.35, 0), (0, 0.35)], -0.03, 0.03, "stand", M=Matrix.Translation((sx * RAIL_X, RAIL_Y + T / 2, z + 0.11)) @ Matrix.Rotation(math.radians(-90), 4, "Y"), bevel=0.0)
+        # arm in to the mount, bracket plate, rubber isolator, bolts
+        box("stand_arm", (RAIL_X - 1.68, 0.13, 0.13), (sx * (RAIL_X + 1.68) / 2, 0.98, z), "stand", bevel=0.02)
+        box("stand_plate", (0.06, 0.5, 0.5), (sx * 1.66, 1.18, z), "stand", bevel=0.015)
+        cylinder("mount_rubber", 0.17, 0.11, "rubber", axis="x", at=(sx * 1.565, 1.2, z), segments=24, bevel=0.02)
+        for dy, dz in ((0.15, 0.15), (0.15, -0.15), (-0.15, 0.15), (-0.15, -0.15)):
+            cylinder("stand_bolt", 0.035, 0.05, "machined", axis="x", at=(sx * 1.705, 1.18 + dy, z + dz), segments=6)
+    box("stand_saddle", (T, T, 1.36), (sx * RAIL_X, 0.95, 0.3), "stand", bevel=0.025)
+    for z in (-3.25, 3.05):
+        lathe_along("rail_cap", [(0, 0), (0.09, 0), (0.09, 0.03), (0, 0.03)], "black", (sx * RAIL_X, RAIL_Y, z), (0, 0, 1 if z > 0 else -1))
+for z in (-3.0, 2.8):
+    box("stand_cross", (2 * RAIL_X, T, T), (0, RAIL_Y, z), "stand", bevel=0.025)
+# Swivel casters at the four corners
+for sx in (-1, 1):
+    for z in (-3.0, 2.8):
+        x = sx * RAIL_X
+        box("caster_plate", (0.26, 0.03, 0.26), (x, RAIL_Y - T / 2 - 0.015, z), "machined", bevel=0.01)
+        cylinder("caster_swivel", 0.07, 0.06, "machined", axis="y", at=(x, RAIL_Y - T / 2 - 0.06, z), segments=20)
+        for dx in (-0.07, 0.07):
+            box("caster_fork", (0.025, 0.2, 0.1), (x + dx, FLOOR_Y + 0.2, z + 0.06), "machined", bevel=0.01)
+        cylinder("caster_wheel", 0.13, 0.08, "rubber", axis="x", at=(x, FLOOR_Y + 0.13, z + 0.06), segments=28, bevel=0.02)
+        cylinder("caster_hub", 0.05, 0.1, "machined", axis="x", at=(x, FLOOR_Y + 0.13, z + 0.06), segments=16)
 
 
 # ---------------------------------------------------------------------------

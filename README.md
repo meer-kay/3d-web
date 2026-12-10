@@ -19,9 +19,9 @@ npm run dev
 ```
 
 ## How it's put together
-- **Moving parts** (crank, rods, pistons, valves, cams, chain) are built in
-  code in `src/engine/` and driven by the kinematics in `kinematics.js` and
-  `layout.js`.
+- **Moving parts** are driven by the kinematics in `src/engine/kinematics.js`
+  and `layout.js`. Pistons, rods and crank webs are modelled by
+  `blender/build_internals.py`; valves, cams and the chain are built in code.
 - **The outside** (block, heads, covers, intake, exhaust, belt drive, rear
   cover, flywheel) is modelled by `blender/build_exterior.py` and loaded from
   `public/models/engine-exterior.glb`. Parts are tagged with their
@@ -29,11 +29,14 @@ npm run dev
 - **Sound** is synthesised in `src/audio/engineSound.js`: one pulse per
   firing, triggered by the real firing events.
 
-### Rebuild the engine model
-Needs Blender 4.2+ (`brew install --cask blender`). Takes about 30 seconds:
+### Rebuild the engine models
+Needs Blender 4.2+ (`brew install --cask blender`). The outside (with the
+stand) takes about 30 seconds, the moving parts a few:
 ```bash
 blender --background --factory-startup --python blender/build_exterior.py -- \
   public/models/engine-exterior.glb [preview.png]
+blender --background --factory-startup --python blender/build_internals.py -- \
+  public/models/engine-internals.glb [preview.png]
 ```
 The engine dimensions in the script must match `src/engine/kinematics.js`
 and `layout.js`, and the exploded-view directions must match

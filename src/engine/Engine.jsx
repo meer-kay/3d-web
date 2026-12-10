@@ -5,7 +5,6 @@ import Timing from './Timing'
 import Xray from './Xray'
 import CombustionLight from './effects/CombustionLight'
 import { CYLINDERS } from './layout'
-import Details from './Details'
 import ExteriorModel from './ExteriorModel'
 import PartLabels from './PartLabels'
 import { useRef } from 'react'
@@ -39,7 +38,6 @@ export default function Engine() {
 
         {/* solid outside (cut by the mouse) and the x-ray glass underneath it */}
         <ExteriorModel />
-        <Details />
         <Xray />
         <PartLabels />
       </group>

@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import { ContactShadows } from '@react-three/drei'
 import * as THREE from 'three'
 import Engine from '../engine/Engine'
-import { ENGINE_CENTER } from '../constants'
+import { ENGINE_CENTER, FLOOR_Y } from '../constants'
 import { easedPointer, rig, drag } from './pointer'
 
 const PIVOT = new THREE.Vector3(...ENGINE_CENTER)
@@ -52,7 +52,7 @@ export default function Stage() {
     <group ref={outer}>
       <group ref={inner}>
         <Engine />
-        <ContactShadows position={[0, 0.001, 0]} scale={18} blur={2.8} far={5} opacity={0.8} resolution={512} color="#000000" />
+        <ContactShadows position={[0, FLOOR_Y + 0.001, 0]} scale={18} blur={2.8} far={5} opacity={0.8} resolution={512} color="#000000" />
       </group>
     </group>
   )

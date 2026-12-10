@@ -18,8 +18,11 @@ const LAYERS = {
   flywheel: { world: [0, 0, -3.6] },
 }
 
-// The whole engine rises while it comes apart so the oil pan clears the floor.
+// The whole engine rises off its stand while it comes apart so the oil pan
+// clears the stand.
 export const EXPLODE_LIFT = 1.5
+// ...and the stand cancels the lift, so it stays on the floor.
+LAYERS.stand = { world: [0, -EXPLODE_LIFT, 0] }
 
 // Offset for one layer at full explode. frameSpace = the caller sits inside a
 // bank's cylinder frame (rotated and mirrored), so return it in that space.
