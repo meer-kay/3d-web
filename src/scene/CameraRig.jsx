@@ -1,0 +1,80 @@
+import { useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
+import * as THREE from 'three'
+import { engineState, useEngineStore } from '../store'
+import { cutawayUniforms } from '../engine/cutaway'
+import { crankForCyl1 } from '../engine/layout'
+import { readScroll } from './scroll'
+import { rig } from './pointer'
+import { SHOTS, FIRST_STROKE_SHOT } from './shots'
+
+const lerp = THREE.MathUtils.lerp
+const smooth = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b)
+const v = (arr) => new THREE.Vector3(...arr)
+
+const tgtA = new THREE.Vector3()
+const tgtB = new THREE.Vector3()
+const wantTarget = new THREE.Vector3()
+const wantPos = new THREE.Vector3()
+const right = new THREE.Vector3()
+const UP = new THREE.Vector3(0, 1, 0)
+
+// Scroll position → camera move, casing reveal, and (in the stroke sections) crank angle.
+export default function CameraRig() {
+  const look = useRef(null)
+  const reveal = useRef(0)
+
+  useFrame(({ camera, size }, dt) => {
+    dt = Math.min(dt, 0.05)
+    const { index, frac } = readScroll()
+    const a = SHOTS[index]
+    const b = SHOTS[Math.min(index + 1, SHOTS.length - 1)]
+    // Hold the shot for most of the section, then move to the next one.
+    const f = smooth(0.6, 1, frac)
+
+    tgtA.fromArray(a.target)
+    tgtB.fromArray(b.target)
+    wantTarget.lerpVectors(tgtA, tgtB, f)
+    const dist = lerp(a.dist, b.dist, f)
+    const az = lerp(a.az, b.az, f)
+    const el = lerp(a.el, b.el, f)
+    const aspect = size.width / size.height
+    const shift = lerp(a.shift, b.shift, f) * THREE.MathUtils.clamp((aspect - 0.9) / 0.6, 0, 1)
+
+    const offset = v([Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)]).multiplyScalar(dist)
+    // Look at a point to the left of the engine so the engine sits right of centre.
+    right.crossVectors(UP, offset).normalize()
+    wantTarget.addScaledVector(right, -shift)
+    wantPos.copy(wantTarget).add(offset)
+
+    const k = 1 - Math.exp(-dt * 4)
+    if (!look.current) {
+      look.current = wantTarget.clone()
+      camera.position.copy(wantPos)
+    }
+    look.current.lerp(wantTarget, k)
+    camera.position.lerp(wantPos, k)
+    camera.lookAt(look.current)
+
+    // Casing reveal: scroll shot, or forced by the X-ray toggle / "see inside" hover.
+    const { xray, peek, scene, setScene } = useEngineStore.getState()
+    const want = Math.max(lerp(a.reveal, b.reveal, smooth(0.35, 1, frac)), xray || peek ? 1 : 0)
+    reveal.current += (want - reveal.current) * (1 - Math.exp(-dt * 2.5))
+    cutawayUniforms.uReveal.value = reveal.current < 0.002 ? 0 : reveal.current
+    rig.mouse = lerp(a.mouse, b.mouse, f) * (1 - reveal.current)
+
+    // Stroke sections: the scrollbar *is* the crankshaft.
+    const strokeShot = index - FIRST_STROKE_SHOT
+    if (strokeShot >= 0 && strokeShot < 4) {
+      engineState.drive = 'scroll'
+      engineState.scrollTarget = crankForCyl1((strokeShot + frac) * 180)
+    } else {
+      engineState.drive = 'auto'
+    }
+
+    const current = frac > 0.6 ? Math.min(index + 1, SHOTS.length - 1) : index
+    if (current !== scene) setScene(current)
+  })
+
+  return null
+}

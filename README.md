@@ -10,12 +10,18 @@ Intake → Compression → Power → Exhaust.
 - GSAP ScrollTrigger (scroll-driven camera)
 - Zustand (state)
 
+## Run locally
+```bash
+npm install
+npm run dev
+```
+
 ## Roadmap
-- [ ] Scaffold Vite + React, install packages
-- [ ] Base scene (canvas, lights, controls)
-- [ ] Engine parts + crank/piston kinematics
-- [ ] Valves + camshaft timing
-- [ ] Effects: spark, combustion, intake/exhaust particles
+- [x] Scaffold Vite + React, install packages
+- [x] Base scene (canvas, lights, controls)
+- [x] Engine parts + crank/piston kinematics
+- [x] Valves + camshaft timing
+- [x] Effects: spark, combustion, intake/exhaust particles
 - [ ] Scroll story + camera moves
 - [ ] UI controls: RPM, pause, cutaway, explode, part info
 - [ ] Polish + deploy
