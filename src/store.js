@@ -7,7 +7,8 @@ export const engineState = {
   delta: 0, // degrees advanced this frame (negative when scrolling backwards)
   drive: 'auto', // 'auto' = runs at rpm, 'scroll' = follows scrollTarget
   scrollTarget: 0,
-  explode: 0, // exploded view: 0 = assembled, 1 = fully apart (eased toward explodeTarget)
+  explode: 1, // exploded view: 0 = assembled, 1 = fully apart (eased toward explodeTarget). Starts apart: it assembles itself on load
+  introHold: true, // keep it apart until the loader has finished
   explodeTarget: 0,
   labels: 0, // part labels: only in the "take it apart" section (0–1)
 }
@@ -21,6 +22,7 @@ export const useEngineStore = create((set) => ({
   xray: false, // explore-mode toggle: burn the whole casing away
   peek: false, // hovering a "see inside" link
   exploded: false, // explore-mode toggle: take the engine apart
+  sound: false, // engine sound (off until the visitor turns it on)
 
   togglePlaying: () => set((s) => ({ playing: !s.playing })),
   setRpm: (rpm) => set({ rpm }),
@@ -29,4 +31,5 @@ export const useEngineStore = create((set) => ({
   toggleXray: () => set((s) => ({ xray: !s.xray })),
   setPeek: (peek) => set({ peek }),
   toggleExploded: () => set((s) => ({ exploded: !s.exploded })),
+  toggleSound: () => set((s) => ({ sound: !s.sound })),
 }))

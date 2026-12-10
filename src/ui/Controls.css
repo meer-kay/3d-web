@@ -134,3 +134,9 @@
   .hud__strokes { grid-template-columns: repeat(2, 1fr); }
   .hud__firing { flex-wrap: wrap; }
 }
+
+/* Phones: keep the panel compact so the engine stays visible above it */
+@media (max-width: 760px) {
+  .hud { padding: 0.75rem; font-size: 0.85rem; }
+  .hud__desc { display: none; }
+}

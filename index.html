@@ -4,7 +4,23 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>How an Engine Works</title>
+    <title>How an Engine Works · An interactive V8</title>
+    <meta name="description" content="Look inside a V8 engine. Scroll to turn the crankshaft through all four strokes, take the engine apart, and hear it fire, all in your browser." />
+    <meta name="theme-color" content="#0c0e11" />
+
+    <!-- Link previews (WhatsApp, Slack, X, LinkedIn). After deploying, change the
+         og:image / twitter:image to the full URL, e.g. https://your-site.vercel.app/og.png -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="How an Engine Works" />
+    <meta property="og:description" content="An interactive V8 engine: look inside, scroll through the four strokes, take it apart." />
+    <meta property="og:image" content="/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="/og.png" />
+
+    <!-- Start downloading the engine model and its decoder while the JS loads -->
+    <link rel="preload" href="/models/engine-exterior.glb" as="fetch" crossorigin />
   </head>
   <body>
     <div id="root"></div>

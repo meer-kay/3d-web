@@ -2,6 +2,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { cutawayUniforms, TRAIL } from '../engine/cutaway'
 import { pointer, rig, easedPointer as eased } from './pointer'
+import { isTouch } from '../device'
 
 const prev = new THREE.Vector2(0.5, 0.5)
 const size = new THREE.Vector2()
@@ -30,7 +31,8 @@ export default function PointerMask() {
     const speed = eased.distanceTo(prev) / dt
     pace += (Math.min(speed, 2) - pace) * (1 - Math.exp(-dt * 5))
 
-    const target = (0.1 + pace * 0.1) * rig.mouse
+    // Smaller on touch screens: on a narrow phone the blob would swallow the engine.
+    const target = (0.1 + pace * 0.1) * rig.mouse * (isTouch ? 0.55 : 1)
     radius += (target - radius) * (1 - Math.exp(-dt * 6))
 
     const trail = u.uTrail.value

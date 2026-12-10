@@ -21,13 +21,15 @@ export default function PartLabels() {
   useFrame(() => {
     const e = engineState.explode
     const show = THREE.MathUtils.smoothstep(e, 0.6, 0.9) * THREE.MathUtils.smoothstep(engineState.labels, 0.5, 0.9)
+    const narrow = window.innerWidth < 700
     PART_LABELS.forEach((l, i) => {
       groups.current[i]?.position.copy(pos.fromArray(l.pos)).addScaledVector(offsets[i], e)
       const el = tags.current[i]
       if (el) {
-        el.style.opacity = show.toFixed(3)
-        el.style.visibility = show > 0.01 ? 'visible' : 'hidden'
-        el.style.pointerEvents = show > 0.5 ? 'auto' : 'none'
+        const shown = narrow && !l.key ? 0 : show
+        el.style.opacity = shown.toFixed(3)
+        el.style.visibility = shown > 0.01 ? 'visible' : 'hidden'
+        el.style.pointerEvents = shown > 0.5 ? 'auto' : 'none'
       }
     })
   })

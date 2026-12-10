@@ -13,6 +13,7 @@ import { useFrame } from '@react-three/fiber'
 import { engineState } from '../store'
 import { EXPLODE_LIFT } from './explode'
 import { HideWhenApart } from './Exploded'
+import EngineSound from './EngineSound'
 
 // The whole V8, in engine units with the crank axis at y = 1.2.
 export default function Engine() {
@@ -25,6 +26,7 @@ export default function Engine() {
       <group>
         {/* must stay first: advances the crank angle before the parts read it */}
         <EngineClock />
+        <EngineSound />
 
         <Crankshaft />
         {CYLINDERS.map((cyl) => (

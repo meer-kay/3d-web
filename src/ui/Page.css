@@ -55,6 +55,41 @@ h2 {
 .nav__links { display: flex; gap: 1.75rem; font-size: 0.9rem; }
 .nav__links a { opacity: 0.75; transition: opacity 0.2s; }
 .nav__links a:hover { opacity: 1; }
+.nav__links { align-items: center; }
+
+/* Sound toggle: four little equaliser bars that bounce while it's on */
+.sound {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.75rem 0.35rem 0.6rem;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+  background: none;
+  color: #fff;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+  opacity: 0.85;
+  transition: opacity 0.2s, border-color 0.2s;
+}
+.sound:hover { opacity: 1; border-color: #fff; }
+.sound__bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; }
+.sound__bars i {
+  width: 2px;
+  height: 3px;
+  background: currentColor;
+  border-radius: 1px;
+  transition: height 0.2s;
+}
+.sound.is-on .sound__bars i { animation: eq 0.9s ease-in-out infinite; }
+.sound.is-on .sound__bars i:nth-child(2) { animation-delay: -0.3s; }
+.sound.is-on .sound__bars i:nth-child(3) { animation-delay: -0.6s; }
+.sound.is-on .sound__bars i:nth-child(4) { animation-delay: -0.15s; }
+@keyframes eq {
+  0%, 100% { height: 3px; }
+  50% { height: 12px; }
+}
 
 /* ---------- Hero ---------- */
 .hero {
@@ -238,6 +273,13 @@ h2 {
     backdrop-filter: blur(10px);
   }
   .stroke__name { font-size: 2.6rem; }
+  .explore { padding-top: 5rem; }
+  .explore__head .muted { display: none; }
+  .explore__head h2 { font-size: 2rem; }
+}
+
+@media (max-width: 560px) {
+  .nav__links a { display: none; } /* brand + sound toggle only */
 }
 
 /* ---------- Drag to spin ---------- */

@@ -7,6 +7,7 @@ import Effects from './Effects'
 import CameraRig from './CameraRig'
 import PointerMask from './PointerMask'
 import Stage from './Stage'
+import { isTouch } from '../device'
 
 // Fixed full-screen canvas behind the page. No orbit controls: the camera is
 // driven by scroll, the engine by the mouse.
@@ -15,7 +16,7 @@ export default function Experience() {
     <div className="canvas-wrap">
       <Canvas
         shadows
-        dpr={[1, 2]}
+        dpr={isTouch ? [1, 1.5] : [1, 2]}
         camera={{ position: [9, 5, 14], fov: 35, near: 0.1, far: 150 }}
         gl={{ antialias: false, powerPreference: 'high-performance' }}
         onCreated={({ scene, camera, raycaster }) => {

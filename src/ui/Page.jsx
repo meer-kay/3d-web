@@ -1,9 +1,10 @@
 import { useEffect } from 'react'
 import { useProgress } from '@react-three/drei'
 import { STROKES } from '../engine/kinematics'
-import { useEngineStore } from '../store'
+import { useEngineStore, engineState } from '../store'
 import { scrollTo } from '../scene/scroll'
 import Controls from './Controls'
+import { isTouch } from '../device'
 import './Page.css'
 
 // Fade/slide text in as it scrolls into view.
@@ -22,6 +23,12 @@ function useRevealOnScroll() {
 function Loader() {
   const { progress, active } = useProgress()
   const done = !active && progress >= 100
+  // Once everything has loaded, let the engine assemble itself.
+  useEffect(() => {
+    if (!done) return
+    const id = setTimeout(() => (engineState.introHold = false), 350)
+    return () => clearTimeout(id)
+  }, [done])
   return (
     <div className={`loader ${done ? 'is-done' : ''}`} aria-hidden={done}>
       <p className="loader__label">Warming up</p>
@@ -30,6 +37,19 @@ function Loader() {
         <span style={{ transform: `scaleX(${progress / 100})` }} />
       </div>
     </div>
+  )
+}
+
+function SoundToggle() {
+  const sound = useEngineStore((s) => s.sound)
+  const toggleSound = useEngineStore((s) => s.toggleSound)
+  return (
+    <button className={`sound ${sound ? 'is-on' : ''}`} onClick={toggleSound} aria-pressed={sound} aria-label={sound ? 'Mute engine sound' : 'Play engine sound'}>
+      <span className="sound__bars" aria-hidden="true">
+        <i /><i /><i /><i />
+      </span>
+      <span className="sound__label">Sound {sound ? 'on' : 'off'}</span>
+    </button>
   )
 }
 
@@ -42,6 +62,7 @@ function Nav() {
       <div className="nav__links">
         <a href="#intro" onClick={(e) => (e.preventDefault(), scrollTo('#intro'))}>How it works</a>
         <a href="#explore" onClick={(e) => (e.preventDefault(), scrollTo('#explore'))}>Explore</a>
+        <SoundToggle />
       </div>
     </nav>
   )
@@ -58,7 +79,7 @@ function Hero() {
       </h1>
       <div className="hero__foot">
         <p className="hero__hint">
-          <span className="hero__dot" /> Hover to look inside · Drag to spin it
+          <span className="hero__dot" /> {isTouch ? 'Touch to look inside · Swipe sideways to spin it' : 'Hover to look inside · Drag to spin it'}
         </p>
         <button
           className="pill"

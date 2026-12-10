@@ -32,7 +32,8 @@ if (typeof window !== 'undefined') {
       lastX = e.clientX
       lastY = e.clientY
     }
-    if (e.pointerType === 'touch') return // touch: let the idle wander do the cutting
+    // Touch: the finger steers the cut only while it's down; otherwise the idle wander does
+    if (e.pointerType === 'touch' && !drag.active) return
     pointer.x = e.clientX / window.innerWidth
     pointer.y = 1 - e.clientY / window.innerHeight
     pointer.lastMove = performance.now()
@@ -41,6 +42,11 @@ if (typeof window !== 'undefined') {
   window.addEventListener('pointerdown', (e) => {
     if (isUI(e.target) || e.button !== 0) return
     drag.active = true
+    if (e.pointerType === 'touch') {
+      pointer.x = e.clientX / window.innerWidth
+      pointer.y = 1 - e.clientY / window.innerHeight
+      pointer.lastMove = performance.now()
+    }
     lastX = e.clientX
     lastY = e.clientY
     document.documentElement.classList.add('is-dragging')

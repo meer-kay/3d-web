@@ -39,7 +39,7 @@ export default function CameraRig() {
     // Exploded view: scroll shot or the explore toggle. Pull back and look a little higher while apart.
     const { exploded } = useEngineStore.getState()
     const shotExplode = lerp(a.explode ?? 0, b.explode ?? 0, f)
-    engineState.explodeTarget = Math.max(shotExplode, exploded ? 1 : 0)
+    engineState.explodeTarget = Math.max(shotExplode, exploded || engineState.introHold ? 1 : 0)
     engineState.labels = shotExplode // labels belong to the scroll section, not the explore toggle
     const apart = engineState.explode
     wantTarget.y += apart * EXPLODE_LIFT * 0.6
@@ -48,8 +48,12 @@ export default function CameraRig() {
     const el = lerp(a.el, b.el, f)
     const aspect = size.width / size.height
     const shift = lerp(a.shift, b.shift, f) * THREE.MathUtils.clamp((aspect - 0.9) / 0.6, 0, 1)
+    // Portrait screens (phones): back off so the whole engine fits the narrow
+    // width, and frame it in the top part of the screen above the text.
+    const portrait = THREE.MathUtils.clamp((1.1 - aspect) / 0.6, 0, 1)
 
-    const offset = v([Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)]).multiplyScalar(dist)
+    const offset = v([Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)]).multiplyScalar(dist * (1 + 1.1 * portrait))
+    wantTarget.y -= portrait * lerp(a.phoneY ?? 2.2, b.phoneY ?? 2.2, f)
     // Look at a point to the left of the engine so the engine sits right of centre.
     right.crossVectors(UP, offset).normalize()
     wantTarget.addScaledVector(right, -shift)
